@@ -294,8 +294,47 @@ window.startDeckFight = async function (opts) {
     await postDeckChat(`🚪 [DECK FIGHT] Boarding action on "${opts.name || plan.name}".`);
     F.view = true;
     await window.loadDeckFight();
+    if (Array.isArray(plan.npcs) && plan.npcs.length && F.fight) await deployStagedNpcs(plan.npcs);
     return data;
 };
+/* Pre-staged NPCs (deck_plans.npcs, 2026-11-28, DM decision: they all appear
+   when the fight starts). Each staged marker names a saved NPC type; the
+   type's CURRENT numbers are used when it still exists, else the values
+   saved with the marker. Each type rolls ONE group initiative (d20 + bonus),
+   names are numbered after any already in the tracker, markers on squares
+   that are no longer floor are skipped. One tracker insert, one token insert. */
+async function deployStagedNpcs(staged) {
+    const presets = F.npcPresets || await window.loadNpcPresets() || [];
+    const plan = F.fight.plan, occupied = new Set(F.tokens.map(t => t.y * plan.cols + t.x));
+    const groups = new Map(); // name -> { hp, init, move, spots: [[x, y]] }
+    staged.forEach(m => {
+        const x = parseInt(m.x, 10), y = parseInt(m.y, 10);
+        if (!walkable(plan, F.fight.doors || {}, x, y) || occupied.has(y * plan.cols + x)) return;
+        occupied.add(y * plan.cols + x);
+        const p = m.preset_id ? presets.find(q => q.id === m.preset_id) : null;
+        const t = p ? { name: p.name, hp: p.hp, init: p.init_bonus, move: p.move } : { name: String(m.name || 'NPC'), hp: npcClamp(m.hp, 1, 9999, 10), init: npcClamp(m.init, -20, 40, 0), move: npcClamp(m.move, 0, 30, NPC_MOVE) };
+        if (!groups.has(t.name)) groups.set(t.name, Object.assign(t, { spots: [] }));
+        groups.get(t.name).spots.push([x, y]);
+    });
+    if (!groups.size) return 0;
+    const rows = [], spotOf = {}, moveOf = {};
+    groups.forEach(g => {
+        const initiative = 1 + Math.floor(Math.random() * 20) + g.init;
+        let n = nextNpcNumber(g.name);
+        g.spots.forEach(sp => { const name = `${g.name} ${n++}`; rows.push({ name, initiative, hp: `${g.hp}/${g.hp}`, owner_id: currentUserId, is_npc: true }); spotOf[name] = sp; moveOf[name] = g.move; });
+    });
+    const { data: made, error } = await db.from('combat_tracker').insert(rows).select();
+    if (error || !made) { alert('Could not add the staged NPCs to the Initiative Tracker: ' + (error ? error.message : 'no rows')); return 0; }
+    const toks = made.filter(c => spotOf[c.name]).map(c => Object.assign({ fight_id: F.fight.id, combatant_id: String(c.id), x: spotOf[c.name][0], y: spotOf[c.name][1], move_left: 0 }, moveOf[c.name] !== NPC_MOVE ? { move_max: moveOf[c.name] } : {}));
+    const { data: placed, error: tErr } = await db.from('deck_tokens').insert(toks).select();
+    if (tErr) { alert('Could not place the staged NPCs: ' + tErr.message); }
+    (placed || []).forEach(t => F.tokens.push(t));
+    await afterWrite();
+    if (typeof loadCombatTracker === 'function') await loadCombatTracker();
+    renderDeckView();
+    return (placed || []).length;
+}
+window.deployStagedNpcs = deployStagedNpcs; // tests
 // Writes one deck's boarding_status on a ship token (same field the Vessel
 // Deck's SECURE/CONTESTED/CAPTURED badge cycles).
 async function setShipDeckStatus(vesselId, deckId, status) {
@@ -913,7 +952,7 @@ window.__deckBoard = { down: onBoardDown, move: onBoardMove, up: onBoardUp, stat
 window.addEventListener('resize', () => { if (F.view) renderDeckView(); });
 
 /* --- Library editor (DM) --- */
-const P = { plan: null, dirty: false, brush: 'f', tool: 'paint', drag: null };
+const P = { plan: null, dirty: false, brush: 'f', tool: 'paint', drag: null, npcType: '' };
 function blankPlan() { return { id: null, name: 'New Deck', cols: 32, rows: 24, tiles: '.'.repeat(32 * 24), notes: '', hazard_dice: '1d6', vent_dice: '2d6' }; }
 function ensureEditor() {
     let ov = document.getElementById('deck-plan-editor');
@@ -944,7 +983,27 @@ window.dpePick = async function (id) {
     renderEditor();
 };
 window.dpeBrush = function (k) { if (TILES[k]) { P.brush = k; renderEditor(); } };
-window.dpeTool = function (t) { P.tool = t; renderEditor(); };
+window.dpeTool = function (t) { P.tool = t; if (t === 'npc') window.loadNpcPresets().then(() => renderEditor()); renderEditor(); }; // fresh list every time: types may have been edited in a fight
+window.dpeNpcType = function (id) { P.npcType = id; renderEditor(); };
+// NPCS tool: click a floor square to stage the chosen type there; click a staged NPC to remove it.
+window.dpeToggleNpc = function (x, y) {
+    const p = P.plan; p.npcs = Array.isArray(p.npcs) ? p.npcs : [];
+    const i = p.npcs.findIndex(m => m.x === x && m.y === y);
+    if (i >= 0) { p.npcs.splice(i, 1); dirty(); drawEditor(); renderNpcCount(); return true; }
+    const plan = Object.assign({}, p); plan._t = normTiles(plan);
+    if (!walkable(plan, {}, x, y)) return false;
+    const t = (F.npcPresets || []).find(q => q.id === P.npcType);
+    if (!t) { alert('Pick an NPC type first (save types from DEPLOY NPCs in a deck fight).'); return false; }
+    p.npcs.push({ x, y, preset_id: t.id, name: t.name, hp: t.hp, init: t.init_bonus, move: t.move });
+    dirty(); drawEditor(); renderNpcCount(); return true;
+};
+function renderNpcCount() { const el = document.getElementById('dpe-npc-count'); if (el) el.textContent = npcSummary(P.plan); }
+function npcSummary(p) {
+    const list = Array.isArray(p && p.npcs) ? p.npcs : [];
+    if (!list.length) return 'No NPCs staged.';
+    const by = {}; list.forEach(m => { by[m.name] = (by[m.name] || 0) + 1; });
+    return 'Staged: ' + Object.keys(by).map(k => `${by[k]} × ${k}`).join(', ');
+}
 window.dpeField = function (field, value) {
     if (field === 'name') P.plan.name = String(value).slice(0, 80);
     else if (field === 'notes') P.plan.notes = String(value).slice(0, 2000);
@@ -988,7 +1047,8 @@ window.dpeRoom = function (x0, y0, x1, y1) {
 window.dpeSave = async function () {
     if (!P.plan || !isDm()) return false;
     const n = document.getElementById('dpe-name'); if (n) P.plan.name = n.value.trim() || 'Untitled Deck';
-    const payload = { name: P.plan.name, cols: P.plan.cols, rows: P.plan.rows, tiles: normTiles(P.plan), notes: P.plan.notes || null,
+    const npcs = (Array.isArray(P.plan.npcs) ? P.plan.npcs : []).filter(m => m.x >= 0 && m.y >= 0 && m.x < P.plan.cols && m.y < P.plan.rows);
+    const payload = { name: P.plan.name, cols: P.plan.cols, rows: P.plan.rows, tiles: normTiles(P.plan), notes: P.plan.notes || null, npcs,
         hazard_dice: validDice(P.plan.hazard_dice) || '1d6', vent_dice: validDice(P.plan.vent_dice) || '2d6', updated_at: new Date().toISOString() };
     const res = P.plan.id ? await db.from('deck_plans').update(payload).eq('id', P.plan.id).select().single()
         : await db.from('deck_plans').insert(Object.assign({ created_by: currentUserId }, payload)).select().single();
@@ -1035,11 +1095,14 @@ function renderEditor() {
                     <div class="bme-group" role="group" aria-label="Tool">
                         <button type="button" class="bme-tool${P.tool === 'paint' ? ' on' : ''}" onclick="window.dpeTool('paint')">🖌 PAINT</button>
                         <button type="button" class="bme-tool${P.tool === 'room' ? ' on' : ''}" onclick="window.dpeTool('room')">▭ ROOM</button>
+                        <button type="button" class="bme-tool${P.tool === 'npc' ? ' on' : ''}" onclick="window.dpeTool('npc')">👤 NPCS</button>
                     </div>
-                    <div class="bme-group" role="group" aria-label="Tile">${brushes}</div>
+                    ${P.tool === 'npc' ? `<div class="bme-group" role="group" aria-label="NPC type"><select id="dpe-npc-type" aria-label="NPC type to stage" onchange="window.dpeNpcType(this.value)"><option value="">— pick an NPC type —</option>${(F.npcPresets || []).map(t => `<option value="${esc(t.id)}"${t.id === P.npcType ? ' selected' : ''}>${esc(t.name)} · HP ${t.hp} · init ${t.init_bonus >= 0 ? '+' : ''}${t.init_bonus}</option>`).join('')}</select></div>`
+                        : `<div class="bme-group" role="group" aria-label="Tile">${brushes}</div>`}
                 </div>
                 <div class="dpe-wrap"><canvas id="dpe-canvas" width="${p.cols * cell}" height="${p.rows * cell}" style="width:${p.cols * cell}px; height:${p.rows * cell}px;"></canvas></div>
-                <div class="bme-hint">${P.tool === 'room' ? 'ROOM: drag a rectangle — walls round the edge, floor inside (doors and airlocks on the edge are kept). ' : 'PAINT: click or drag to paint the chosen tile; ERASE clears to void. '}Doors start closed in play; walls and closed doors block sight, cover blocks movement only.</div>
+                <div class="bme-hint" id="dpe-npc-count" style="color:#ffaa00;">${npcSummary(p)}</div>
+                <div class="bme-hint">${P.tool === 'npc' ? 'NPCS: click a floor square to stage the chosen type there; click a staged NPC to remove it. They all appear when a fight starts on this plan. ' : P.tool === 'room' ? 'ROOM: drag a rectangle — walls round the edge, floor inside (doors and airlocks on the edge are kept). ' : 'PAINT: click or drag to paint the chosen tile; ERASE clears to void. '}Doors start closed in play; walls and closed doors block sight, cover blocks movement only.</div>
             </main>
             <aside class="bme-col bme-right">
                 <label class="bme-lab" for="dpe-name">NAME</label>
@@ -1074,11 +1137,19 @@ function drawEditor() {
             ctx.strokeRect(Math.min(a[0], b[0]) * P.cell + 1, Math.min(a[1], b[1]) * P.cell + 1, (Math.abs(a[0] - b[0]) + 1) * P.cell - 2, (Math.abs(a[1] - b[1]) + 1) * P.cell - 2);
             ctx.setLineDash([]);
         }
+        // staged NPCs: amber discs with initials
+        (Array.isArray(P.plan.npcs) ? P.plan.npcs : []).forEach(m => {
+            const c = P.cell, cx = (m.x + 0.5) * c, cy = (m.y + 0.5) * c;
+            ctx.fillStyle = 'rgba(255,170,0,0.85)'; ctx.beginPath(); ctx.arc(cx, cy, c * 0.38, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#1a1000'; ctx.font = `bold ${Math.max(8, Math.floor(c * 0.36))}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(String(m.name || '?').split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase(), cx, cy + 1);
+        });
     });
 }
 function editorSquare(ev) { const r = document.getElementById('dpe-canvas').getBoundingClientRect(); return [Math.floor((ev.clientX - r.left) / P.cell), Math.floor((ev.clientY - r.top) / P.cell)]; }
 function dpeDown(ev) {
     const s = editorSquare(ev);
+    if (P.tool === 'npc') { window.dpeToggleNpc(s[0], s[1]); return; }
     if (P.tool === 'room') { P.drag = { room: true, from: s, to: s }; drawEditor(); return; }
     P.drag = { paint: true };
     if (setTile(s[0], s[1], P.brush)) { dirty(); drawEditor(); }
