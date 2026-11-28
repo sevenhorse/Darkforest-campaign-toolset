@@ -23,7 +23,16 @@
    - Ids are untouched; this is purely the label.
    - Runs in the browser that added the ships, right after they're saved.
    - Not part of the undo log: undoing a placement removes the ship but the
-     remaining ships keep their callsigns. */
+     remaining ships keep their callsigns.
+
+   Faction name tables (2026-11-27, DM request): a faction listed in the
+   app_settings row 'ship_name_tables_config' ({"<faction>": ["name", ...]})
+   names its NPC ships from that list instead of NATO callsigns, even a lone
+   copy: a random name not already carried by another ship in this battle or
+   on the galaxy map. When the list runs out, names repeat with II, III...
+   The token remembers it (callsign_base 'table:<faction>' + callsign_index),
+   so a renamed ship is never renamed again. First user: the Jeraptha, whose
+   ships are named for wagers. */
 const NATO_ALPHABET = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel', 'India', 'Juliett', 'Kilo', 'Lima', 'Mike',
     'November', 'Oscar', 'Papa', 'Quebec', 'Romeo', 'Sierra', 'Tango', 'Uniform', 'Victor', 'Whiskey', 'X-ray', 'Yankee', 'Zulu'];
 const CALLSIGN_SUFFIX_RE = new RegExp(' (' + NATO_ALPHABET.join('|') + ')-(\\d{2,})$');
@@ -46,6 +55,21 @@ function isNpcVessel(v) {
     });
 }
 
+function shipNameTables() {
+    try {
+        const row = window.appSettingsCache && window.appSettingsCache.ship_name_tables_config;
+        const v = row && row.value ? JSON.parse(row.value) : {};
+        const out = {};
+        Object.keys(v || {}).forEach(k => { if (Array.isArray(v[k])) { const list = v[k].map(n => String(n || '').trim()).filter(Boolean); if (list.length) out[k.trim()] = list; } });
+        return out;
+    } catch (e) { console.error('callsigns: ship_name_tables_config is not valid JSON', e); return {}; }
+}
+const ROMAN = ['', '', ' II', ' III', ' IV', ' V', ' VI', ' VII', ' VIII', ' IX', ' X'];
+window.tableShipName = function(list, index) {
+    const n = list.length, lap = Math.floor((index - 1) / n) + 1;
+    return list[(index - 1) % n] + (lap > 1 ? (ROMAN[lap] || ' ' + lap) : '');
+};
+
 let battleCallsignsInFlight = false, battleCallsignsAgain = false;
 window.assignBattleCallsigns = async function() {
     if (battleCallsignsInFlight) { battleCallsignsAgain = true; return; }
@@ -62,9 +86,19 @@ async function assignBattleCallsignsOnce() {
     if (!enc) return;
     const tokens = enc.tokens || [];
     const groups = {}; // base -> [{tok, vessel, parsed}]
+    const tables = shipNameTables();
+    const tableNew = []; // {tok, vessel, key, list} still to be named from a faction table
+    const tableKept = {}; // key -> Set of indexes already held in this battle
     tokens.forEach(tok => {
         const v = globalShipMarkersCache.find(m => m.id === tok.ship_marker_id);
         if (!v || v.is_strike_craft || !isNpcVessel(v)) return;
+        const fac = String(v.faction || '').trim();
+        if (tables[fac]) {
+            const key = 'table:' + fac;
+            if (tok.callsign_base === key && tok.callsign_index) (tableKept[key] = tableKept[key] || new Set()).add(tok.callsign_index);
+            else tableNew.push({ tok, vessel: v, key, list: tables[fac] });
+            return;
+        }
         const parsed = window.parseCallsign(v.name);
         (groups[parsed.base] = groups[parsed.base] || []).push({ tok, vessel: v, parsed });
     });
@@ -86,6 +120,26 @@ async function assignBattleCallsignsOnce() {
             if (m.vessel.name !== wantName) renames.push({ vessel: m.vessel, name: wantName });
         });
     });
+    if (tableNew.length) {
+        // Names already in use: this battle's ships, plus ships on the galaxy map
+        // (left-over battle-only ships from old fights don't count).
+        const inBattle = new Set(tokens.map(t => t.ship_marker_id));
+        const taken = new Set(globalShipMarkersCache.filter(v => inBattle.has(v.id) || !v.hide_from_galaxy_map).map(v => v.name));
+        tableNew.forEach(m => {
+            const held = tableKept[m.key] = tableKept[m.key] || new Set();
+            const free = [];
+            for (let i = 1; free.length === 0; i += m.list.length) {
+                for (let j = i; j < i + m.list.length; j++) if (!held.has(j) && !taken.has(window.tableShipName(m.list, j))) free.push(j);
+                if (i > m.list.length * 20) { free.push(i + m.list.length); break; }
+            }
+            const idx = free[Math.floor(Math.random() * free.length)];
+            held.add(idx);
+            const name = window.tableShipName(m.list, idx);
+            taken.add(name);
+            tokenPatches[m.tok.token_id] = { callsign_base: m.key, callsign_index: idx };
+            if (m.vessel.name !== name) renames.push({ vessel: m.vessel, name });
+        });
+    }
     if (Object.keys(tokenPatches).length === 0 && renames.length === 0) return;
     for (const r of renames) {
         const { error } = await db.from('ship_markers').update({ name: r.name }).eq('id', r.vessel.id);
