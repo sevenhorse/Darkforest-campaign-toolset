@@ -198,7 +198,8 @@ function controls(tok) {
 }
 
 /* --- Live fight state --- */
-const F = window.__deckFight = { fight: null, tokens: [], view: false, placing: null, sel: null, los: null, cell: 24, reach: null };
+const F = window.__deckFight = { fight: null, tokens: [], view: false, placing: null, sel: null, los: null, cell: 24, reach: null,
+    npcPresets: null, npcForm: { type: '', name: '', hp: 10, init: 0, move: 6, count: 4 }, deploy: null };
 window.loadDeckFight = async function () {
     const { data, error } = await db.from('deck_fights').select('*').eq('is_active', true).order('created_at', { ascending: false }).limit(1);
     if (error) { console.error('loadDeckFight failed', error); return null; }
@@ -375,7 +376,15 @@ window.endDeckFight = async function () {
         if (!outcome) return;
     } else if (!(await window.showConfirmModal(`End the deck fight "${fight.name}"?`))) return;
     const boarders = vessel ? boarderIds(vessel) : [];
+    // DM decision (2026-11-28): the fight's NPCs always leave the Initiative Tracker with it.
+    const npcIds = F.tokens.map(t => combatantById(t.combatant_id)).filter(c => c && c.is_npc !== false && !c.is_strike_craft).map(c => c.id);
     await db.from('deck_fights').update({ is_active: false }).eq('id', fight.id);
+    F.deploy = null;
+    if (npcIds.length) {
+        const { error: rmErr } = await db.from('combat_tracker').delete().in('id', npcIds);
+        if (rmErr) console.error('deck-plans.js: removing the fight\'s NPCs from the tracker failed', rmErr);
+        if (typeof loadCombatTracker === 'function') await loadCombatTracker();
+    }
     if (deck && outcome !== 'keep') {
         await setShipDeckStatus(vessel.id, deck.id, outcome);
         await postDeckChat(`🚪 [DECK FIGHT] ${vessel.name} — ${deck.name}: ${outcome === 'captured' ? 'CAPTURED by the boarders' : 'SECURED by the defenders'}.`);
@@ -386,8 +395,98 @@ window.endDeckFight = async function () {
         await offerTransfer(vessel, boarders);
     }
 };
-window.openDeckView = function () { if (!F.fight) return; F.view = true; renderDeckView(); };
-window.closeDeckView = function () { F.view = false; F.placing = null; F.sel = null; F.los = null; renderDeckView(); };
+window.openDeckView = function () { if (!F.fight) return; F.view = true; renderDeckView(); if (isDm() && !F.npcPresets) window.loadNpcPresets(); };
+window.closeDeckView = function () { F.view = false; F.placing = null; F.deploy = null; F.sel = null; F.los = null; renderDeckView(); };
+
+/* --- DEPLOY NPCs (2026-11-28, DM decisions) ---
+   Like deploying ships on the Battle Map, but for people on a deck plan.
+   The DM picks a saved NPC type (table npc_presets: name, HP, initiative
+   bonus, squares per turn) or types one, sets a count and presses PLACE.
+   The group rolls initiative ONCE (d20 + bonus); then every click on a
+   floor square adds "<name> <n>" to the Initiative Tracker (numbered after
+   any already there) and puts its token down. ESC-free: CANCEL stops early.
+   END FIGHT removes every NPC that had a token in the fight from the
+   tracker (DM decision: always). */
+window.loadNpcPresets = async function () {
+    if (!isDm()) return [];
+    const { data, error } = await db.from('npc_presets').select('*').order('name', { ascending: true });
+    if (error) { console.error('deck-plans.js: loading NPC types failed', error); F.npcPresets = F.npcPresets || []; return F.npcPresets; }
+    F.npcPresets = data || [];
+    if (F.view) renderDeckView();
+    return F.npcPresets;
+};
+const npcClamp = (v, lo, hi, d) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+window.deckNpcField = function (k, v) {
+    const f = F.npcForm;
+    if (k === 'name') f.name = String(v || '').slice(0, 60);
+    else if (k === 'hp') f.hp = npcClamp(v, 1, 9999, 10);
+    else if (k === 'init') f.init = npcClamp(v, -20, 40, 0);
+    else if (k === 'move') f.move = npcClamp(v, 0, 30, 6);
+    else if (k === 'count') f.count = npcClamp(v, 1, 30, 1);
+};
+window.deckNpcPick = function (id) {
+    const p = (F.npcPresets || []).find(x => x.id === id);
+    F.npcForm.type = p ? p.id : '';
+    if (p) Object.assign(F.npcForm, { name: p.name, hp: p.hp, init: p.init_bonus, move: p.move });
+    renderDeckView();
+};
+function nextNpcNumber(name) {
+    const re = new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' (\\d+)$');
+    let max = 0;
+    (typeof combatantsList !== 'undefined' ? combatantsList : []).forEach(c => { const m = String(c.name || '').match(re); if (m) max = Math.max(max, parseInt(m[1], 10)); });
+    return max + 1;
+}
+window.deckNpcArm = function () {
+    if (!isDm() || !F.fight) return;
+    const f = F.npcForm, name = String(f.name || '').trim();
+    if (!name) { say('Give the NPC a name first.'); return; }
+    const d20 = 1 + Math.floor(Math.random() * 20);
+    F.deploy = { name, hp: f.hp, move: f.move, left: f.count, n: nextNpcNumber(name), initiative: d20 + f.init, roll: d20, bonus: f.init };
+    F.placing = null; F.vent = false; F.los = null; F.sel = null;
+    renderDeckView();
+};
+window.deckNpcCancel = function () { F.deploy = null; renderDeckView(); };
+window.deckNpcSave = async function () {
+    if (!isDm()) return;
+    const f = F.npcForm, name = String(f.name || '').trim();
+    if (!name) { say('Give the NPC a name first.'); return; }
+    const row = { name, hp: f.hp, init_bonus: f.init, move: f.move };
+    const same = (F.npcPresets || []).find(p => p.id === f.type) || (F.npcPresets || []).find(p => p.name.toLowerCase() === name.toLowerCase());
+    const res = same ? await db.from('npc_presets').update(row).eq('id', same.id).select() : await db.from('npc_presets').insert(row).select();
+    if (res.error) { alert('Could not save the NPC type: ' + res.error.message); return; }
+    const saved = res.data && res.data[0];
+    await window.loadNpcPresets();
+    if (saved) F.npcForm.type = saved.id;
+    renderDeckView();
+    if (window.showToast) window.showToast(`NPC type "${name}" ${same ? 'updated' : 'saved'}.`);
+};
+window.deckNpcDelete = async function () {
+    if (!isDm()) return;
+    const p = (F.npcPresets || []).find(x => x.id === F.npcForm.type);
+    if (!p) return;
+    if (!(await window.showConfirmModal(`Delete the saved NPC type "${p.name}"? NPCs already placed are not affected.`))) return;
+    const { error } = await db.from('npc_presets').delete().eq('id', p.id);
+    if (error) { alert('Could not delete: ' + error.message); return; }
+    F.npcForm.type = '';
+    await window.loadNpcPresets();
+};
+async function deployNpcAt(x, y) {
+    const D = F.deploy;
+    const { data, error } = await db.from('combat_tracker').insert({ name: `${D.name} ${D.n}`, initiative: D.initiative, hp: `${D.hp}/${D.hp}`, owner_id: currentUserId, is_npc: true }).select().single();
+    if (error || !data) { alert('Could not add the NPC to the Initiative Tracker: ' + (error ? error.message : 'no row')); F.deploy = null; return; }
+    if (typeof combatantsList !== 'undefined' && !combatantsList.some(c => c.id === data.id)) {
+        combatantsList.push(data);
+        combatantsList.sort((a, b) => (b.initiative || 0) - (a.initiative || 0));
+    }
+    await placeToken(data.id, x, y);
+    const tok = F.tokens.find(t => String(t.combatant_id) === String(data.id));
+    if (tok && D.move !== NPC_MOVE) { await updateToken(tok, { move_max: D.move }); await afterWrite(); }
+    D.n += 1; D.left -= 1;
+    if (D.left <= 0) {
+        F.deploy = null;
+        if (typeof loadCombatTracker === 'function') await loadCombatTracker();
+    }
+}
 
 window.deckPlaceArm = function (combatantId) { if (!isDm()) return; F.placing = String(combatantId); F.sel = null; renderDeckView(); };
 async function placeToken(combatantId, x, y) {
@@ -599,6 +698,33 @@ function drawTiles(canvas, plan, doors, cell, extra) {
 }
 window.deckDrawTiles = drawTiles;
 function initials(name) { const w = String(name || '?').replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean); return ((w[0] || '?')[0] + (w[1] ? w[1][0] : '')).toUpperCase(); }
+function npcDeployHtml() {
+    // However the Deck View was opened (START A DECK FIGHT goes straight in), fetch the saved types once.
+    if (F.npcPresets === null && !F.npcLoading) { F.npcLoading = true; Promise.resolve(window.loadNpcPresets()).finally(() => { F.npcLoading = false; }); }
+    const f = F.npcForm, D = F.deploy, list = F.npcPresets || [];
+    if (D) return `<div class="dkv-ttl dkv-ttl2">DEPLOY NPCs</div>
+        <div class="dkv-np-live">Placing <b>${esc(D.name)} ${D.n}</b> · ${D.left} left · init ${D.initiative}</div>
+        <button type="button" class="dkv-btn dkv-red dkv-np-wide" onclick="window.deckNpcCancel()">CANCEL</button>`;
+    const opt = list.map(p => `<option value="${esc(p.id)}"${p.id === f.type ? ' selected' : ''}>${esc(p.name)} · HP ${p.hp} · init ${p.init_bonus >= 0 ? '+' : ''}${p.init_bonus} · move ${p.move}</option>`).join('');
+    return `<div class="dkv-ttl dkv-ttl2">DEPLOY NPCs</div>
+        <div class="dkv-np">
+            <label class="dkv-lab" for="dkv-np-type">SAVED TYPE</label>
+            <select id="dkv-np-type" onchange="window.deckNpcPick(this.value)"><option value="">— new / typed —</option>${opt}</select>
+            <label class="dkv-lab" for="dkv-np-name">NAME</label>
+            <input id="dkv-np-name" type="text" maxlength="60" value="${esc(f.name)}" placeholder="e.g. Loyalist Marine" oninput="window.deckNpcField('name', this.value)">
+            <div class="dkv-np-grid">
+                <label class="dkv-lab">HP<input type="number" min="1" max="9999" value="${f.hp}" oninput="window.deckNpcField('hp', this.value)"></label>
+                <label class="dkv-lab">INIT +<input type="number" min="-20" max="40" value="${f.init}" oninput="window.deckNpcField('init', this.value)"></label>
+                <label class="dkv-lab">MOVE<input type="number" min="0" max="30" value="${f.move}" oninput="window.deckNpcField('move', this.value)"></label>
+                <label class="dkv-lab">COUNT<input type="number" min="1" max="30" value="${f.count}" oninput="window.deckNpcField('count', this.value)"></label>
+            </div>
+            <button type="button" class="dkv-btn dkv-gold dkv-np-wide" onclick="window.deckNpcArm()">PLACE ×${f.count}</button>
+            <div class="dkv-np-row">
+                <button type="button" class="dkv-btn" onclick="window.deckNpcSave()">${list.some(p => p.id === f.type) ? 'UPDATE TYPE' : 'SAVE TYPE'}</button>
+                ${list.some(p => p.id === f.type) ? '<button type="button" class="dkv-btn dkv-red" onclick="window.deckNpcDelete()">DELETE TYPE</button>' : ''}
+            </div>
+        </div>`;
+}
 function renderDeckView() {
     const v = ensureView();
     const pill = document.getElementById('deck-view-pill');
@@ -642,7 +768,7 @@ function renderDeckView() {
         return `<div class="dkv-tok ${c && c.is_npc === false ? 'pc' : 'npc'}${isCur ? ' cur' : ''}${F.sel === t.id ? ' sel' : ''}${controls(t) ? ' mine' : ''}" data-tok="${t.id}" style="left:${t.x * cell}px; top:${t.y * cell}px; width:${cell}px; height:${cell}px; font-size:${Math.max(8, Math.round(cell * 0.38))}px;" title="${esc(c ? c.name : '?')}">${esc(initials(c ? c.name : '?'))}<span class="dkv-tokname">${esc(c ? c.name : '?')}</span></div>`;
     }).join('');
     const canEnd = dm ? F.tokens.length > 0 : !!(cur && controls(cur));
-    const help = F.placing ? 'Click a floor square to place the token.' : F.vent ? 'VENT: click an airlock square. Everyone within 3 squares who can see it rolls ' + esc(plan.vent_dice || '2d6') + '; open doors nearby slam shut.' : F.los ? 'Line of sight: click a second square.' : (dm ? 'Drag any token (free for you). Click a door to open/close it. ' : 'On your turn, drag your token; highlighted squares are in reach. Click a door next to you to open/close it. ') + 'Use 👁 LOS to check sight between two squares.';
+    const help = F.deploy ? `Click a floor square for ${esc(F.deploy.name)} ${F.deploy.n} (${F.deploy.left} to place). Group initiative ${F.deploy.initiative} (d20 ${F.deploy.roll} ${F.deploy.bonus >= 0 ? '+' : '−'} ${Math.abs(F.deploy.bonus)}).` : F.placing ? 'Click a floor square to place the token.' : F.vent ? 'VENT: click an airlock square. Everyone within 3 squares who can see it rolls ' + esc(plan.vent_dice || '2d6') + '; open doors nearby slam shut.' : F.los ? 'Line of sight: click a second square.' : (dm ? 'Drag any token (free for you). Click a door to open/close it. ' : 'On your turn, drag your token; highlighted squares are in reach. Click a door next to you to open/close it. ') + 'Use 👁 LOS to check sight between two squares.';
     v.innerHTML = `
         <div class="dkv-head">
             <div><span class="dkv-kicker">DECK FIGHT · 1 SQUARE = 1.5 M</span><h3 class="dkv-title">${esc(fight.name.toUpperCase())}</h3></div>
@@ -651,6 +777,7 @@ function renderDeckView() {
             ${canEnd ? `<button type="button" class="dkv-btn dkv-gold" onclick="window.deckNextTurn()">${dm ? 'NEXT TURN ⏭' : 'END MY TURN ⏭'}</button>` : ''}
             <span class="dkv-grow"></span>
             ${fog ? '<span class="dkv-chip dkv-fogchip" title="Fog of war: you only see what your party can see">🌫 FOG</span>' : ''}
+            ${typeof window.initiativePopButtonHtml === 'function' ? window.initiativePopButtonHtml('dkv-btn') : ''}
             <button type="button" class="dkv-btn${F.los ? ' on' : ''}" onclick="window.deckLosArm()">👁 LOS</button>
             ${dm ? `<button type="button" class="dkv-btn${F.vent ? ' on' : ''}" onclick="window.deckVentArm()" title="Blow an airlock">💨 VENT</button>
                 <button type="button" class="dkv-btn" onclick="window.deckToggleFog()" title="Fog of war for the players">${fog ? 'FOG: ON' : 'FOG: OFF'}</button>
@@ -661,6 +788,7 @@ function renderDeckView() {
             <aside class="dkv-side">
                 <div class="dkv-ttl">INITIATIVE</div>
                 <div class="dkv-roster">${rosterRows}</div>
+                ${dm ? npcDeployHtml() : ''}
                 ${sel && dm ? `<div class="dkv-ttl dkv-ttl2">SELECTED</div><label class="dkv-lab" for="dkv-mm">SQUARES PER TURN (blank = from Dexterity / 6)</label>
                     <input id="dkv-mm" type="number" min="0" max="30" value="${sel.move_max != null ? sel.move_max : ''}" onchange="window.deckSetMoveMax('${sel.id}', this.value)">` : ''}
                 <div class="dkv-legend">${['f', 'w', 'd', 'c', 'h', 'a'].map(k => `<span><i class="dkv-sw dkv-sw-${k}"></i>${TILES[k].name}</span>`).join('')}</div>
@@ -725,6 +853,10 @@ async function onBoardDown(ev) {
     const [x, y] = boardSquare(ev);
     const plan = F.fight.plan;
     if (x < 0 || y < 0 || x >= plan.cols || y >= plan.rows) return;
+    if (F.deploy) {
+        if (!walkable(plan, F.fight.doors || {}, x, y) || F.tokens.some(t => t.x === x && t.y === y)) { say('Place NPCs on an open floor square.'); return; }
+        await deployNpcAt(x, y); renderDeckView(); return;
+    }
     if (F.placing) {
         if (!walkable(plan, F.fight.doors || {}, x, y) || F.tokens.some(t => t.x === x && t.y === y)) { say('Place tokens on an open floor square.'); return; }
         const id = F.placing; F.placing = null;

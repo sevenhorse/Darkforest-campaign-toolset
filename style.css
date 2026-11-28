@@ -2087,6 +2087,18 @@ body.gc-on #gc-bar { display: flex; align-items: center; gap: 12px; flex: 1 1 au
 #gc-clock #universe-clock-display { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; background: transparent !important; border: 0 !important; padding: 0 4px !important; }
 #gc-clock #universe-clock-display::before { content: 'UNIVERSE TIME'; font-size: 8px; letter-spacing: 0.22em; color: var(--df-dim); }
 #gc-clock #clock-ticker-text { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; color: var(--df-cyan); }
+/* Deck View: DEPLOY NPCs (js/deck-plans.js, 2026-11-28) */
+.dkv-np { display: flex; flex-direction: column; gap: 4px; }
+.dkv-np select, .dkv-np input[type=text], .dkv-np input[type=number] { width: 100%; box-sizing: border-box; margin: 0; background: #050b0e; border: 1px solid rgba(0, 225, 255, 0.3); color: #d4e4ea; font-family: inherit; padding: 5px 6px; font-size: 11px; }
+.dkv-np-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 6px; }
+.dkv-np-grid .dkv-lab { display: flex; flex-direction: column; gap: 2px; }
+.dkv-np-wide { width: 100% !important; margin-top: 4px !important; }
+.dkv-np-row { display: flex; gap: 6px; }
+.dkv-np-row .dkv-btn { flex: 1; }
+.dkv-np-live { font-size: 11px; color: #ffaa00; margin: 4px 0; }
+/* ⚔ INITIATIVE box over the Battle Map and Deck View (js/initiative-pop.js) */
+.dt-pop.init-pop { width: min(360px, calc(100vw - 32px)); max-height: min(70vh, 560px); overflow-y: auto; }
+.init-pop input { box-sizing: border-box; }
 /* Heat gauge chip (js/heat-gauge.js): one small line under the clock, so the bar gets no wider */
 #gc-clock:has(#heat-chip) { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; }
 #gc-clock #heat-chip { width: auto; height: auto; margin: 1px 0 0 !important; padding: 0 4px !important; background: transparent !important; border: 0 !important; box-shadow: none; font-size: 9px !important; line-height: 1.15; letter-spacing: 0.16em; white-space: nowrap; }

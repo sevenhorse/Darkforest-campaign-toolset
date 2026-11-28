@@ -3518,7 +3518,8 @@ window.executeDicePoolRoll = async function(idPrefix) {
 window.renderCombatTracker = function() {
     const containers = [
         { el: document.getElementById('combat-tracker-body'), suffix: 'panel' },
-        { el: document.getElementById('terminal-combat-body'), suffix: 'term' }
+        { el: document.getElementById('terminal-combat-body'), suffix: 'term' },
+        { el: document.getElementById('init-pop-body'), suffix: 'pop' } // ⚔ INITIATIVE box (js/initiative-pop.js)
     ];
 
     const myProf = allProfiles.find(p => p.id === currentUserId);
