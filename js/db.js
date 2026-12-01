@@ -153,6 +153,59 @@ window.preserveFormState = function(container, render, selector) {
     saved.filter(s => !s.id.startsWith('sq-wpn-select-')).forEach(apply);
 };
 
+/* --- Hold re-renders while someone is using the panel (playtest 2026-11-28) ---
+   Realtime updates (any ship moving or spawning, anywhere on the map) re-render
+   the weapon panels many times a round. A re-render that lands while a player
+   has a dropdown open closes it, and one that lands between mouse-down and
+   mouse-up eats the click ("every time I click on the targeting it keeps
+   deselecting"). window.renderUnlessBusy(container, key, render) runs render
+   now unless the user is mid-interaction with the container: the mouse/finger
+   is down inside it, or a dropdown / text box inside it has focus. Then the
+   newest render for that key waits and runs once they let go, pick an option,
+   or move focus elsewhere. Only the latest render per key is kept. */
+const busyRenderPending = {}; // key -> { container, render }
+let busyPointerContainer = null;
+function containerIsBusy(container, ignoreFocus) {
+    if (!container || !container.isConnected) return false;
+    if (busyPointerContainer && busyPointerContainer === container) return true;
+    if (ignoreFocus) return false;
+    const a = document.activeElement;
+    return !!(a && a !== document.body && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName) && container.contains(a));
+}
+function flushBusyRenders(ignoreFocus) {
+    Object.keys(busyRenderPending).forEach(key => {
+        const p = busyRenderPending[key];
+        if (containerIsBusy(p.container, ignoreFocus === true)) return;
+        delete busyRenderPending[key];
+        try { p.render(); } catch (e) { console.error('renderUnlessBusy: deferred render failed', key, e); }
+    });
+}
+window.renderUnlessBusy = function(container, key, render) {
+    if (containerIsBusy(container)) { busyRenderPending[key] = { container, render }; return false; }
+    delete busyRenderPending[key];
+    render();
+    return true;
+};
+window.flushBusyRenders = flushBusyRenders;
+document.addEventListener('pointerdown', (e) => {
+    busyPointerContainer = null;
+    const t = e.target;
+    // The container is whichever registered panel holds the pointer target.
+    const panels = window.__busyPanels || [];
+    for (const sel of panels) { const c = t && t.closest ? t.closest(sel) : null; if (c) { busyPointerContainer = c; break; } }
+}, true);
+const releasePointer = () => { if (!busyPointerContainer) return; busyPointerContainer = null; setTimeout(flushBusyRenders, 0); };
+document.addEventListener('pointerup', releasePointer, true);
+document.addEventListener('pointercancel', releasePointer, true);
+// A picked option (change: the dropdown has closed, so a re-render is safe
+// even though it still has focus) or focus leaving the panel ends it.
+document.addEventListener('change', () => setTimeout(() => flushBusyRenders(true), 0), true);
+document.addEventListener('focusout', () => setTimeout(flushBusyRenders, 0), true);
+// Panels that use renderUnlessBusy register a CSS selector here so a press
+// inside them counts as "busy" (see the pointerdown listener).
+window.__busyPanels = window.__busyPanels || [];
+window.registerBusyPanel = function(selector) { if (!window.__busyPanels.includes(selector)) window.__busyPanels.push(selector); };
+
 /* --- MEDIA IMAGES ---
    Images on Codex entries and ships. An image can be either
    UPLOADED (shrunk to max 1600px, stored in the PRIVATE Supabase Storage
@@ -422,7 +475,7 @@ window.handleMediaPickerUpload = async function(prefix, input) {
 // to force stale browsers to reload: bump it on every deploy that changes how
 // data is stored, then (once live) raise min_client_build to match, so older
 // cached copies show a "reload" banner instead of writing incompatible data.
-window.DARKFOREST_BUILD = '2026-11-28.02';
+window.DARKFOREST_BUILD = '2026-12-01.01';
 window.appSettingsCache = {};
 window.isFeatureOn = function(key) {
     const row = window.appSettingsCache[key];

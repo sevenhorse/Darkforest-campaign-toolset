@@ -148,7 +148,28 @@ let battleMapLastEncounterId = null; // when the active battle changes, all of t
 const BATTLE_TOKEN_COLUMNS = ['ship_marker_id', 'x', 'y', 'z', 'facing', 'move_remaining', 'initiative', 'ap_current', 'turned_round', 'callsign_base', 'callsign_index'];
 let battleTokenSnapshot = {};           // token_id -> row fields as last saved/received (diff baseline)
 let battleTokenSnapshotEncounterId = null;
-let battleTokenLocalWriteAt = {};       // token_id -> ISO time of this client's newest write (ignores older echoes)
+// token_id -> { latest, stamps: [...] }: the updated_at stamps THIS browser wrote.
+// Fixed 2026-12-01 (playtest: a player's ship stayed at 0 AP until they refreshed):
+// the old check compared another browser's updated_at with this browser's clock,
+// so if this computer's clock ran ahead, the DM's later writes (initiative, AP) looked
+// "older" than ours and were thrown away. Now only our OWN superseded stamps are
+// ignored, and anything another browser wrote is always applied, whatever the clocks say.
+let battleTokenOwnWrites = {};
+// Stamps are kept as milliseconds: the database sends "…+00:00" where we wrote "…Z".
+function noteOwnTokenWrite(id, stamp) {
+    const ms = Date.parse(stamp);
+    const w = battleTokenOwnWrites[id] || (battleTokenOwnWrites[id] = { latest: null, stamps: [] });
+    w.latest = ms; w.stamps.push(ms); if (w.stamps.length > 20) w.stamps.shift();
+}
+// True when row r is an older echo of our own write while a newer one of ours is still on its way.
+function isStaleOwnEcho(r) {
+    const w = battleTokenOwnWrites[r.id];
+    const ms = r && r.updated_at ? Date.parse(r.updated_at) : NaN;
+    if (!w || isNaN(ms)) return false;
+    if (ms === w.latest) { delete battleTokenOwnWrites[r.id]; return false; } // our newest write has landed
+    return w.stamps.includes(ms);
+}
+window.__battleTokenEchoTest = { noteOwnTokenWrite, isStaleOwnEcho }; // regression harness
 let battleTokenSortSeq = 0;
 
 function battleTokenRowToObj(r) {
@@ -235,8 +256,7 @@ async function loadBattleEncountersInner() {
             const prevById = {};
             if (prevCache && prevCache.id === encounter.id) (prevCache.tokens || []).forEach(t => { prevById[t.token_id] = t; });
             encounter.tokens = rows.map(r => {
-                const localAt = battleTokenLocalWriteAt[r.id];
-                if (localAt && prevById[r.id] && (!r.updated_at || localAt > r.updated_at)) return prevById[r.id];
+                if (prevById[r.id] && isStaleOwnEcho(r)) return prevById[r.id];
                 return battleTokenRowToObj(r);
             });
         }
@@ -283,8 +303,7 @@ function applyBattleTokenRealtime(payload) {
     }
     const r = payload.new;
     if (!r || r.encounter_id !== enc.id) return;
-    const localAt = battleTokenLocalWriteAt[r.id];
-    if (localAt && r.updated_at && r.updated_at < localAt) return; // stale echo of an older write of ours
+    if (isStaleOwnEcho(r)) return; // an older echo of our own write; a newer one of ours is on its way
     const obj = battleTokenRowToObj(r);
     const list = (enc.tokens || []).slice();
     const idx = list.findIndex(t => t.token_id === r.id);
@@ -460,8 +479,8 @@ async function persistBattleTokenDiff(enc, tokens) {
     });
     const deletes = Object.keys(battleTokenSnapshot).filter(id => !seen.has(id));
     deletes.forEach(id => { delete battleTokenSnapshot[id]; });
-    inserts.forEach(r => { battleTokenLocalWriteAt[r.id] = nowIso; });
-    updates.forEach(u => { battleTokenLocalWriteAt[u.id] = nowIso; });
+    inserts.forEach(r => noteOwnTokenWrite(r.id, nowIso));
+    updates.forEach(u => noteOwnTokenWrite(u.id, nowIso));
 
     const ops = [];
     if (inserts.length > 0) ops.push(db.from('battle_tokens').insert(inserts));

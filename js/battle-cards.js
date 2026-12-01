@@ -160,7 +160,8 @@ window.renderBattleShipCards = function(tokens) {
 
     // preserveFormState (js/db.js) keeps weapon target dropdowns and volley
     // counts a player is setting across the realtime re-renders.
-    window.preserveFormState(container, () => { container.innerHTML = activeTokens.map(tok => {
+    // Held while the player is mid-click or has a dropdown open (renderUnlessBusy, js/db.js).
+    const drawCards = () => window.preserveFormState(container, () => { container.innerHTML = activeTokens.map(tok => {
         const vessel = globalShipMarkersCache.find(m => m.id === tok.ship_marker_id);
         if (!vessel) {
             return `<div class="battle-ship-card" style="border-color:#ff3333;"><span style="font-size:10px; color:#ff3333;">(vessel record missing — token may need to be withdrawn)</span></div>`;
@@ -223,4 +224,6 @@ window.renderBattleShipCards = function(tokens) {
             ${typeof window.renderCompactHangarHtml === 'function' ? window.renderCompactHangarHtml(vessel) : ''}
         </div>`;
     }).join(''); }, 'select[id^="bm-wpn-target-"], input[id^="bm-wpn-volley-"]');
+    if (typeof window.renderUnlessBusy === 'function') { window.registerBusyPanel('#battle-map-ship-cards'); window.renderUnlessBusy(container, 'battle-ship-cards', drawCards); }
+    else drawCards();
 };

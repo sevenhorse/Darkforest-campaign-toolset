@@ -800,12 +800,12 @@ window.renderShipWeaponsHtml = function(vessel, opts) {
         let fireDisabledTitle = deckDestroyed ? `title="${window.escapeHtml(assignedDeck.name)} deck destroyed — cannot fire"` : '';
         wHtml += `
         <div class="note-card" style="padding:8px; margin-bottom:6px; background:#030403; border-color:#ff3333;">
-            <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-                <div>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:6px;">
+                <div style="min-width:0;">
                     <strong style="color:#ff6b6b; font-size:12px;">[${window.escapeHtml(w.loc || 'Unmounted')}] ${window.escapeHtml(w.name)}</strong>${classBadge}${pdBadge}${rangeBadge}${typeof window.weaponArcBadgeHtml === 'function' ? window.weaponArcBadgeHtml(w, vessel) : ''}${cooldownPeriodBadge}${singlePatternBadge}${deckBadge}
                     <div style="font-size:10px; color:#d4c5a9;">${w.dice} ${w.modifier} ${w.explodes ? '💥' : ''} · ${w.gun_count || 1}x Guns · <span class="dmg-tooltip" style="color:${wDmgInfo.color}; cursor:help;" title="${window.getDamageTypeTooltip(wDmgType)}">${wDmgType} ⓘ</span></div>
                 </div>
-                <div style="display:flex; gap:6px; align-items:center;">
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-left:auto;">
                     <label for="${idPrefix}wpn-target-${vessel.id}-${idx}" style="display:none;">Target</label>
                     <select id="${idPrefix}wpn-target-${vessel.id}-${idx}"
                         onfocus="window.showWeaponRangeRing && window.showWeaponRangeRing('${vessel.id}', ${w.range || 0}); window.showWeaponArcWedge && window.showWeaponArcWedge('${vessel.id}', ${idx})"
@@ -1080,9 +1080,12 @@ window.renderVesselDeck = window.withAfterHooks('vessel-deck-rendered', function
         // uses unprefixed ids and shows the manage buttons. This re-renders on every
         // realtime ship update, so preserveFormState (js/db.js) keeps in-progress
         // target/volley picks.
-        window.preserveFormState(weaponsContainer, () => {
+        // Held while the player is mid-click or has a dropdown open (renderUnlessBusy, js/db.js).
+        const drawWeapons = () => window.preserveFormState(weaponsContainer, () => {
             weaponsContainer.innerHTML = window.renderShipWeaponsHtml(vessel, { idPrefix: '', showManageButtons: true });
         }, 'select[id^="wpn-target-"], input[id^="wpn-volley-"]');
+        if (typeof window.renderUnlessBusy === 'function') { window.registerBusyPanel('#vessel-weapons-container'); window.renderUnlessBusy(weaponsContainer, 'vessel-weapons', drawWeapons); }
+        else drawWeapons();
     }
 
     const embarkedContainer = document.getElementById('vessel-embarked-container');
@@ -1922,7 +1925,7 @@ window.resolveShipWeaponFire = async function(vesselId, idx, targetId, volleys, 
     if (opts.auto && targetShip && typeof window.noteRoundFold === 'function') window.noteRoundFold({ k: 'shot', to: targetShip, dmg: total }); // round summary (fold_ai_chatter)
     if(typeof window.broadcastRoll === 'function') {
         const autoTag = opts.auto ? '🤖 [AI CONTROLLED] ' : '';
-        await window.broadcastRoll(`${autoTag}[${vessel.name}] FIRES [${wpn.loc || 'Mount'}]${volleyTag}${targetString}`, breakdownString, total);
+        await window.broadcastRoll(`${autoTag}[${vessel.name}] FIRES [${wpn.name || wpn.loc || 'Mount'}${wpn.name && wpn.loc && wpn.loc !== wpn.name ? ' · ' + wpn.loc : ''}]${volleyTag}${targetString}`, breakdownString, total);
     }
 };
 
@@ -3609,6 +3612,22 @@ window.joinCombatInitiative = async function(suffix) {
     const vitality = (myProf && myProf.character && myProf.character.vitality !== undefined) ? myProf.character.vitality : null;
     const hp = vitality !== null ? `${vitality}/${vitality}` : '10/10';
 
+    // Already in the tracker (playtest 2026-11-28: pressing JOIN again after fixing a
+    // character sheet made a second and third copy of the same character): update that
+    // row instead. Its HP is only reset when the sheet's maximum has changed, so a
+    // re-join mid-fight doesn't heal anyone.
+    const mine = (typeof combatantsList !== 'undefined' ? combatantsList : []).filter(c => c.owner_id === currentUserId && c.is_npc === false && !c.is_strike_craft);
+    if (mine.length) {
+        const row = mine[0];
+        const oldMax = String(row.hp || '').split('/')[1];
+        const patch = { name, initiative };
+        if (vitality !== null && String(oldMax).trim() !== String(vitality)) patch.hp = hp;
+        const { error: upErr } = await db.from('combat_tracker').update(patch).eq('id', row.id);
+        if (upErr) { alert("Failed to update your initiative: " + upErr.message); return; }
+        initInput.value = '';
+        if (typeof loadCombatTracker === 'function') loadCombatTracker();
+        return;
+    }
     // is_npc: false - "+ JOIN INITIATIVE" is always the player's own character.
     const { error } = await db.from('combat_tracker').insert({ name, initiative, hp, owner_id: currentUserId, is_npc: false });
     if (error) { alert("Failed to join initiative: " + error.message); return; }

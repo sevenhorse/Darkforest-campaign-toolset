@@ -2638,3 +2638,15 @@ body.pc-on #hud-overlay-header .pc-ctl { margin-left: auto; }
 
 /* Augment type filter row (2026-11-06): keep each tab on one line; the bar scrolls on phones. */
 .dz-tfilters .dz-ftab { white-space: nowrap; flex: 0 0 auto; }
+
+/* Middle-width screens (2026-12-01). Between phone layout (768px) and about
+   1370px the three Battle Map columns (300 + 740 + 260 px, fixed) were wider
+   than the window, so the left column slid off the left edge and the ship HUD
+   off the right. Typical case: a 4K monitor at 200% Windows scaling with the
+   browser not maximised. Here the columns may shrink instead; nothing else
+   about the layout changes. */
+@media (min-width: 769px) and (max-width: 1400px) {
+    .battle-map-layout { justify-content: flex-start; }
+    .battle-map-dice-col { flex: 0 1 300px; min-width: 200px; }
+    .battle-map-left-col { flex: 1 1 740px; min-width: 380px; }
+}

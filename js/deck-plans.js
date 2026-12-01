@@ -209,6 +209,11 @@ window.loadDeckFight = async function () {
     if (fight) {
         const { data: toks } = await db.from('deck_tokens').select('*').eq('fight_id', fight.id);
         F.tokens = toks || [];
+        // A token for someone this browser's Initiative Tracker hasn't loaded yet
+        // (they just joined) can't be recognised as a party member, which breaks
+        // fog vision: fetch the tracker once more (it re-renders this view).
+        const unknown = F.tokens.filter(t => !combatantById(t.combatant_id)).map(t => t.combatant_id).sort().join(',');
+        if (unknown && unknown !== F._trackerRetryFor && typeof loadCombatTracker === 'function') { F._trackerRetryFor = unknown; loadCombatTracker(); }
     } else { F.tokens = []; if (F.view) F.view = false; }
     renderDeckView();
     return fight;
@@ -247,7 +252,7 @@ function visibleSet() {
     const fight = F.fight; if (!fight) return new Set();
     const plan = fight.plan, doors = fight.doors || {};
     const pcs = F.tokens.filter(isPcTok);
-    const key = fight.id + '|' + pcs.map(t => t.x + ',' + t.y).sort().join(';') + '|' + Object.keys(doors).sort().join(',');
+    const key = fight.id + '|' + pcs.map(t => t.x + ',' + t.y).sort().join(';') + '|' + Object.keys(doors).sort().join(',') + '|' + (plan._t || normTiles(plan)); // tiles too: the DM can repaint mid-fight
     if (F._visKey === key && F._vis) return F._vis;
     const vis = new Set();
     pcs.forEach(t => vis.add(t.y * plan.cols + t.x));
@@ -272,21 +277,39 @@ function mergeExplored(vis) {
 // After any write that moves a token or a door: bump rev (so every client,
 // including players who can't see the moved token, reloads) and remember
 // newly seen squares. `extra` rides along in the same update (doors).
-async function afterWrite(extra) {
+// `dbOnly` fields are written but not copied onto the local fight (the plan: the
+// local copy carries a cached _t that must not be saved).
+async function afterWrite(extra, dbOnly) {
     if (!F.fight) return;
     const upd = Object.assign({ rev: (F.fight.rev || 0) + 1 }, extra || {});
     Object.assign(F.fight, upd);
     if (fogOn()) { const ex = mergeExplored(visibleSet()); if (ex) { upd.explored = ex; F.fight.explored = ex; } }
-    const { error } = await db.from('deck_fights').update(upd).eq('id', F.fight.id);
+    const { error } = await db.from('deck_fights').update(Object.assign(upd, dbOnly || {})).eq('id', F.fight.id);
     if (error) console.error('deck fight update failed', error);
 }
 
+// The fight's NPCs leave the Initiative Tracker with it (DM decision 2026-11-28).
+// "The fight's NPCs" = every NPC still on the board PLUS every NPC row added to the
+// tracker since the fight began. Playtest 2026-11-28: NPCs whose tokens had been
+// taken off the board when they died stayed behind (31 of them), and a fight ended
+// by starting the next one never cleaned up at all.
+async function removeFightNpcs(fight) {
+    if (!fight) return;
+    const list = typeof combatantsList !== 'undefined' ? combatantsList : [];
+    const since = fight.created_at ? Date.parse(fight.created_at) : NaN;
+    const ids = new Set(F.tokens.map(t => combatantById(t.combatant_id)).filter(c => c && c.is_npc !== false && !c.is_strike_craft).map(c => c.id));
+    list.forEach(c => { if (c.is_npc !== false && !c.is_strike_craft && !isNaN(since) && c.created_at && Date.parse(c.created_at) >= since) ids.add(c.id); });
+    if (!ids.size) return;
+    const { error } = await db.from('combat_tracker').delete().in('id', Array.from(ids));
+    if (error) console.error('deck-plans.js: removing the fight\'s NPCs from the tracker failed', error);
+    if (typeof loadCombatTracker === 'function') await loadCombatTracker();
+}
 window.startDeckFight = async function (opts) {
     if (!isDm()) return null;
     const plan = opts.plan || window.deckPlanById(opts.planId);
     if (!plan) { alert('Pick a deck plan first.'); return null; }
     if (F.fight && !(await window.showConfirmModal(`A deck fight ("${F.fight.name}") is running. Starting a new one ends it. Continue?`))) return null;
-    if (F.fight) await db.from('deck_fights').update({ is_active: false }).eq('id', F.fight.id);
+    if (F.fight) { const old = F.fight; await db.from('deck_fights').update({ is_active: false }).eq('id', old.id); await removeFightNpcs(old); }
     const fog = opts.fog !== false;
     const { data, error } = await db.from('deck_fights').insert({ name: opts.name || plan.name, plan: snapshotPlan(plan), ship_marker_id: opts.shipId || null, deck_id: opts.deckId || null, created_by: currentUserId, doors: {}, round: 1, is_active: true, fog, explored: '', rev: 0 }).select().single();
     if (error) { alert('Could not start the deck fight: ' + error.message); return null; }
@@ -415,15 +438,9 @@ window.endDeckFight = async function () {
         if (!outcome) return;
     } else if (!(await window.showConfirmModal(`End the deck fight "${fight.name}"?`))) return;
     const boarders = vessel ? boarderIds(vessel) : [];
-    // DM decision (2026-11-28): the fight's NPCs always leave the Initiative Tracker with it.
-    const npcIds = F.tokens.map(t => combatantById(t.combatant_id)).filter(c => c && c.is_npc !== false && !c.is_strike_craft).map(c => c.id);
     await db.from('deck_fights').update({ is_active: false }).eq('id', fight.id);
     F.deploy = null;
-    if (npcIds.length) {
-        const { error: rmErr } = await db.from('combat_tracker').delete().in('id', npcIds);
-        if (rmErr) console.error('deck-plans.js: removing the fight\'s NPCs from the tracker failed', rmErr);
-        if (typeof loadCombatTracker === 'function') await loadCombatTracker();
-    }
+    await removeFightNpcs(fight); // DM decision (2026-11-28): the fight's NPCs always leave the Initiative Tracker with it.
     if (deck && outcome !== 'keep') {
         await setShipDeckStatus(vessel.id, deck.id, outcome);
         await postDeckChat(`🚪 [DECK FIGHT] ${vessel.name} — ${deck.name}: ${outcome === 'captured' ? 'CAPTURED by the boarders' : 'SECURED by the defenders'}.`);
@@ -434,8 +451,16 @@ window.endDeckFight = async function () {
         await offerTransfer(vessel, boarders);
     }
 };
-window.openDeckView = function () { if (!F.fight) return; F.view = true; renderDeckView(); if (isDm() && !F.npcPresets) window.loadNpcPresets(); };
-window.closeDeckView = function () { F.view = false; F.placing = null; F.deploy = null; F.sel = null; F.los = null; renderDeckView(); };
+// Opening the view also re-reads the fight (playtest 2026-11-28: players saw a
+// black board until they refreshed the page, so a missed realtime update can't
+// leave a stale board on screen any more).
+window.openDeckView = function () {
+    if (!F.fight) return;
+    F.view = true; renderDeckView();
+    if (isDm() && !F.npcPresets) window.loadNpcPresets();
+    window.loadDeckFight();
+};
+window.closeDeckView = function () { F.view = false; F.placing = null; F.deploy = null; F.sel = null; F.los = null; F.paint = null; renderDeckView(); };
 
 /* --- DEPLOY NPCs (2026-11-28, DM decisions) ---
    Like deploying ships on the Battle Map, but for people on a deck plan.
@@ -661,7 +686,35 @@ window.deckRelation = function (combatantA, combatantB) {
 // airlock roll the plan's vent dice; open doors within 3 squares slam shut
 // (unless someone is standing in the doorway).
 const VENT_RADIUS = 3;
-window.deckVentArm = function () { if (!isDm()) return; F.vent = !F.vent; F.los = null; F.placing = null; renderDeckView(); };
+window.deckVentArm = function () { if (!isDm()) return; F.vent = !F.vent; F.los = null; F.placing = null; F.paint = null; renderDeckView(); };
+/* TERRAIN (DM, during a fight; requested at the table 2026-11-28: steel foam
+   turning an Honor Guard into cover, doors blown off). Changes only this
+   fight's copy of the map (deck_fights.plan), never the saved deck plan, so
+   the next fight on that plan starts clean. Line of sight, movement and fog
+   follow the new tiles for everyone, the server's LOS check included. */
+const PAINT_TILES = ['f', 'c', 'w', 'h', 'd', 'a', '.'];
+window.deckPaintArm = function () { if (!isDm()) return; F.paint = F.paint ? null : 'c'; F.vent = false; F.los = null; F.placing = null; F.deploy = null; renderDeckView(); };
+window.deckPaintPick = function (k) { if (!isDm() || !TILES[k]) return; F.paint = k; renderDeckView(); };
+window.deckPaintSquare = async function (x, y, k) {
+    if (!isDm() || !F.fight || !TILES[k]) return 'No fight.';
+    const plan = F.fight.plan;
+    if (x < 0 || y < 0 || x >= plan.cols || y >= plan.rows) return 'Off the map.';
+    const T = TILES[k];
+    if (T.walk === false && F.tokens.some(t => t.x === x && t.y === y)) return `Someone is standing there. Move or remove the token before making it ${T.name.toLowerCase()}.`;
+    const tiles = normTiles(plan).split('');
+    const i = y * plan.cols + x;
+    if (tiles[i] === k) return null;
+    tiles[i] = k;
+    const nextPlan = Object.assign({}, plan, { tiles: tiles.join('') });
+    delete nextPlan._t;
+    const doors = Object.assign({}, F.fight.doors || {});
+    if (k !== 'd') delete doors[i];
+    F.fight.plan = Object.assign({}, nextPlan, { _t: tiles.join('') });
+    F._visKey = null;
+    await afterWrite({ doors }, { plan: JSON.parse(JSON.stringify(nextPlan)) });
+    dmLog.unshift(`TERRAIN: ${T.name} at ${x + 1},${y + 1}`); if (dmLog.length > 30) dmLog.pop();
+    return null;
+};
 window.deckVent = async function (x, y) {
     if (!isDm() || !F.fight) return null;
     const plan = F.fight.plan, doors = F.fight.doors || {};
@@ -737,6 +790,22 @@ function drawTiles(canvas, plan, doors, cell, extra) {
 }
 window.deckDrawTiles = drawTiles;
 function initials(name) { const w = String(name || '?').replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean); return ((w[0] || '?')[0] + (w[1] ? w[1][0] : '')).toUpperCase(); }
+// The name under a token on the board (playtest 2026-11-28: long names like
+// "Sangheili Honor Guard 11" ran into each other). Numbered NPCs become
+// initials + number ("SHG 11"), anyone else their first word ("Carver").
+// The full name stays in the roster and the token's tooltip.
+function shortLabel(name) {
+    const clean = String(name || '?').replace(/\(.*?\)/g, ' ').trim();
+    const w = clean.split(/\s+/).filter(Boolean);
+    if (!w.length) return '?';
+    const last = w[w.length - 1];
+    if (w.length > 1 && /^\d+$/.test(last)) return w.slice(0, -1).map(x => x[0].toUpperCase()).join('') + ' ' + last;
+    return w[0].length > 12 ? w[0].slice(0, 11) + '…' : w[0];
+}
+window.deckShortLabel = shortLabel;
+// Inside the token: a numbered NPC shows its number (four Honor Guards no longer all read "SH").
+function tokenFace(name) { const m = /\s(\d+)\s*$/.exec(String(name || '')); return m ? m[1] : initials(name); }
+window.deckTokenFace = tokenFace;
 function npcDeployHtml() {
     // However the Deck View was opened (START A DECK FIGHT goes straight in), fetch the saved types once.
     if (F.npcPresets === null && !F.npcLoading) { F.npcLoading = true; Promise.resolve(window.loadNpcPresets()).finally(() => { F.npcLoading = false; }); }
@@ -786,7 +855,8 @@ function renderDeckView() {
     const availH = Math.max(260, (window.innerHeight || 800) - 150 - (window.ssBandPx ? window.ssBandPx() : 0));
     // Phones: keep squares big enough to drag (the board scrolls sideways instead).
     const minCell = (window.innerWidth || 1200) <= 768 ? 20 : 12;
-    F.cell = Math.max(minCell, Math.min(36, Math.floor(Math.min(availW / plan.cols, availH / plan.rows))));
+    const fit = Math.max(minCell, Math.min(36, Math.floor(Math.min(availW / plan.cols, availH / plan.rows))));
+    F.cell = Math.max(8, Math.min(72, Math.round(fit * deckZoom()))); // player zoom (− / +), the board scrolls when bigger than the window
     const cell = F.cell;
     const all = (typeof combatantsList !== 'undefined' ? combatantsList : []).filter(c => !c.is_strike_craft);
     const sel = F.tokens.find(t => t.id === F.sel);
@@ -804,10 +874,13 @@ function renderDeckView() {
     const tokensHtml = shownToks.map(t => {
         const c = combatantById(t.combatant_id);
         const isCur = cur && cur.id === t.id;
-        return `<div class="dkv-tok ${c && c.is_npc === false ? 'pc' : 'npc'}${isCur ? ' cur' : ''}${F.sel === t.id ? ' sel' : ''}${controls(t) ? ' mine' : ''}" data-tok="${t.id}" style="left:${t.x * cell}px; top:${t.y * cell}px; width:${cell}px; height:${cell}px; font-size:${Math.max(8, Math.round(cell * 0.38))}px;" title="${esc(c ? c.name : '?')}">${esc(initials(c ? c.name : '?'))}<span class="dkv-tokname">${esc(c ? c.name : '?')}</span></div>`;
+        return `<div class="dkv-tok ${c && c.is_npc === false ? 'pc' : 'npc'}${isCur ? ' cur' : ''}${F.sel === t.id ? ' sel' : ''}${controls(t) ? ' mine' : ''}" data-tok="${t.id}" style="left:${t.x * cell}px; top:${t.y * cell}px; width:${cell}px; height:${cell}px; font-size:${Math.max(8, Math.round(cell * 0.38))}px;" title="${esc(c ? c.name : '?')}">${esc(tokenFace(c ? c.name : '?'))}<span class="dkv-tokname">${esc(shortLabel(c ? c.name : '?'))}</span></div>`;
     }).join('');
     const canEnd = dm ? F.tokens.length > 0 : !!(cur && controls(cur));
-    const help = F.deploy ? `Click a floor square for ${esc(F.deploy.name)} ${F.deploy.n} (${F.deploy.left} to place). Group initiative ${F.deploy.initiative} (d20 ${F.deploy.roll} ${F.deploy.bonus >= 0 ? '+' : '−'} ${Math.abs(F.deploy.bonus)}).` : F.placing ? 'Click a floor square to place the token.' : F.vent ? 'VENT: click an airlock square. Everyone within 3 squares who can see it rolls ' + esc(plan.vent_dice || '2d6') + '; open doors nearby slam shut.' : F.los ? 'Line of sight: click a second square.' : (dm ? 'Drag any token (free for you). Click a door to open/close it. ' : 'On your turn, drag your token; highlighted squares are in reach. Click a door next to you to open/close it. ') + 'Use 👁 LOS to check sight between two squares.';
+    // A player under fog with nobody from the party on the board sees only black: say why.
+    const fogDark = !dm && fog && !F.tokens.some(isPcTok);
+    const paintBar = F.paint ? `TERRAIN: pick a tile, then click squares. ${PAINT_TILES.map(k => `<button type="button" class="dkv-btn${F.paint === k ? ' on' : ''}" onclick="window.deckPaintPick('${k}')">${TILES[k].name.toUpperCase()}</button>`).join(' ')}` : '';
+    const help = fogDark ? '🌫 Fog of war: nobody from your party is on the board yet, so you can\'t see anything. The DM places you.' : F.deploy ? `Click a floor square for ${esc(F.deploy.name)} ${F.deploy.n} (${F.deploy.left} to place). Group initiative ${F.deploy.initiative} (d20 ${F.deploy.roll} ${F.deploy.bonus >= 0 ? '+' : '−'} ${Math.abs(F.deploy.bonus)}).` : F.placing ? 'Click a floor square to place the token.' : F.vent ? 'VENT: click an airlock square. Everyone within 3 squares who can see it rolls ' + esc(plan.vent_dice || '2d6') + '; open doors nearby slam shut.' : F.los ? 'Line of sight: click a second square.' : (dm ? 'Drag any token (free for you). Click a door to open/close it. ' : 'On your turn, drag your token; highlighted squares are in reach. Click a door next to you to open/close it. ') + 'Use 👁 LOS to check sight between two squares.';
     v.innerHTML = `
         <div class="dkv-head">
             <div><span class="dkv-kicker">DECK FIGHT · 1 SQUARE = 1.5 M</span><h3 class="dkv-title">${esc(fight.name.toUpperCase())}</h3></div>
@@ -817,8 +890,10 @@ function renderDeckView() {
             <span class="dkv-grow"></span>
             ${fog ? '<span class="dkv-chip dkv-fogchip" title="Fog of war: you only see what your party can see">🌫 FOG</span>' : ''}
             ${typeof window.initiativePopButtonHtml === 'function' ? window.initiativePopButtonHtml('dkv-btn') : ''}
+            <button type="button" class="dkv-btn" onclick="window.deckZoomStep(-1)" title="Zoom out" aria-label="Zoom out">−</button><span class="dkv-chip" title="Board zoom">${Math.round(deckZoom() * 100)}%</span><button type="button" class="dkv-btn" onclick="window.deckZoomStep(1)" title="Zoom in" aria-label="Zoom in">+</button>
             <button type="button" class="dkv-btn${F.los ? ' on' : ''}" onclick="window.deckLosArm()">👁 LOS</button>
-            ${dm ? `<button type="button" class="dkv-btn${F.vent ? ' on' : ''}" onclick="window.deckVentArm()" title="Blow an airlock">💨 VENT</button>
+            ${dm ? `<button type="button" class="dkv-btn${F.paint ? ' on' : ''}" onclick="window.deckPaintArm()" title="Change the map during the fight: cover, walls, rubble, blown doors">🧱 TERRAIN</button>
+                <button type="button" class="dkv-btn${F.vent ? ' on' : ''}" onclick="window.deckVentArm()" title="Blow an airlock">💨 VENT</button>
                 <button type="button" class="dkv-btn" onclick="window.deckToggleFog()" title="Fog of war for the players">${fog ? 'FOG: ON' : 'FOG: OFF'}</button>
                 <button type="button" class="dkv-btn dkv-red" onclick="window.endDeckFight()">END FIGHT</button>` : ''}
             <button type="button" class="dkv-btn" onclick="window.closeDeckView()">✕ CLOSE</button>
@@ -839,7 +914,7 @@ function renderDeckView() {
                     <canvas id="dkv-canvas" width="${plan.cols * cell}" height="${plan.rows * cell}"></canvas>
                     ${tokensHtml}
                 </div>
-                <div class="dkv-help" id="dkv-help">${help}</div>
+                <div class="dkv-help" id="dkv-help">${paintBar || help}</div>
             </main>
         </div>`;
     redrawBoard();
@@ -880,7 +955,16 @@ function boardSquare(ev) {
 }
 function say(msg) { const h = document.getElementById('dkv-help'); if (h && msg) { h.textContent = msg; h.classList.add('warn'); } }
 window.deckSelect = function (tokId) { F.sel = F.sel === tokId ? null : tokId; renderDeckView(); };
-window.deckLosArm = function () { F.los = F.los ? null : { a: null, b: null }; F.placing = null; F.vent = false; renderDeckView(); };
+/* Zoom (playtest 2026-11-28: "I really wish I could zoom in"). Per browser,
+   remembered; 1 = fit the window. */
+const ZOOM_KEY = 'darkforest_deck_zoom', ZOOMS = [0.75, 1, 1.25, 1.5, 2];
+function deckZoom() { const z = parseFloat(window.safeLocalGet ? window.safeLocalGet(ZOOM_KEY, '1') : '1'); return ZOOMS.includes(z) ? z : 1; }
+window.deckZoomStep = function (dir) {
+    const i = ZOOMS.indexOf(deckZoom()), n = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + (dir > 0 ? 1 : -1)))];
+    if (window.safeLocalSet) window.safeLocalSet(ZOOM_KEY, String(n));
+    renderDeckView();
+};
+window.deckLosArm = function () { F.los = F.los ? null : { a: null, b: null }; F.placing = null; F.vent = false; F.paint = null; renderDeckView(); };
 window.deckToggleFog = async function () {
     if (!isDm() || !F.fight) return;
     await afterWrite({ fog: !fogOn() });
@@ -900,6 +984,11 @@ async function onBoardDown(ev) {
         if (!walkable(plan, F.fight.doors || {}, x, y) || F.tokens.some(t => t.x === x && t.y === y)) { say('Place tokens on an open floor square.'); return; }
         const id = F.placing; F.placing = null;
         await placeToken(id, x, y); renderDeckView(); return;
+    }
+    if (F.paint) {
+        const why = await window.deckPaintSquare(x, y, F.paint);
+        if (why) say(why); else renderDeckView();
+        return;
     }
     if (F.vent) {
         if (tileAt(plan, x, y) !== 'a') { say('VENT: click an airlock square.'); return; }

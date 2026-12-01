@@ -175,8 +175,12 @@ function renderRoster() {
             <span class="tv2-chip-dot" style="background:${col}"></span><span class="tv2-chip-name">${tvEsc(v.name)}</span>
         </div>`;
     }).join('') || '<div class="tv2-empty">No ships on the grid.</div>';
+    const oldRows = box.querySelector('.tv2-rows');
+    const rowsTop = oldRows ? oldRows.scrollTop : 0, rowsLeft = oldRows ? oldRows.scrollLeft : 0; // kept across re-renders (the list used to jump back to the top)
     box.innerHTML = `<div class="tv2-ttl" onclick="window.tv2ToggleRoster()" style="cursor:pointer;"><span>${TV.rosterCollapsed ? '▸' : '▾'} Fleet roster</span><span class="tv2-dim">${enc && enc.initiative_rolled ? 'ROUND ' + (enc.round_number || 1) : 'NO INITIATIVE'}</span></div>
         <div class="tv2-rows" style="${TV.rosterCollapsed ? 'display:none;' : ''}">${rows}</div>`;
+    const newRows = box.querySelector('.tv2-rows');
+    if (newRows) { newRows.scrollTop = rowsTop; newRows.scrollLeft = rowsLeft; }
 }
 window.tv2ToggleRoster = function() {
     TV.rosterCollapsed = !TV.rosterCollapsed;
@@ -392,8 +396,16 @@ function renderTv2() {
     if (!onGrid) TV.selected = defaultSelection();
     renderRoster(); renderObjective(); renderPlate();
     const hud = document.getElementById('tv2-hud');
-    if (hud && typeof window.preserveFormState === 'function') window.preserveFormState(hud, renderHud, 'select[id^="bm-wpn-target-"], input[id^="bm-wpn-volley-"]');
-    else renderHud();
+    // Held while the player is mid-click or has a dropdown open (js/db.js
+    // renderUnlessBusy); scroll position kept so the weapon list doesn't jump.
+    const drawHud = () => {
+        const top = hud ? hud.scrollTop : 0;
+        if (hud && typeof window.preserveFormState === 'function') window.preserveFormState(hud, renderHud, 'select[id^="bm-wpn-target-"], input[id^="bm-wpn-volley-"]');
+        else renderHud();
+        if (hud && top) hud.scrollTop = top;
+    };
+    if (hud && typeof window.renderUnlessBusy === 'function') window.renderUnlessBusy(hud, 'tv2-hud', drawHud);
+    else drawHud();
     document.querySelectorAll('#battle-map-grid .battle-token-el').forEach(el => {
         const t = tvTokens().find(x => x.token_id === el.dataset.tokenId);
         el.classList.toggle('tv2-focus', !!(t && t.ship_marker_id === TV.selected));
@@ -402,5 +414,6 @@ function renderTv2() {
 }
 window.tv2Render = renderTv2;
 
+if (typeof window.registerBusyPanel === 'function') window.registerBusyPanel('#tv2-hud');
 window.onBattleMapRender('tactical-hud', renderTv2, 30);
 // (switch changes: battle-map.js already re-renders the Battle Map on darkforest:features-changed)

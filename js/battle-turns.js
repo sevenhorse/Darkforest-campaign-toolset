@@ -371,9 +371,11 @@ window.removeBattleToken = async function(tokenId) {
     if (currentUserRole !== 'dm' && !isOwner) return;
     if (!(await window.showConfirmModal('Withdraw this vessel from the battle grid? The vessel itself is untouched.'))) return;
 
-    // Withdraw costs 1 AP, checked after the confirm so cancelling never
-    // spends AP.
-    if (typeof window.spendTokenAp === 'function' && !window.spendTokenAp(tok.ship_marker_id, 1)) return;
+    // Withdraw costs a player 1 AP on their own turn, checked after the confirm so
+    // cancelling never spends AP. The DM withdraws any ship at any time for free
+    // (playtest 2026-11-28: the DM got "It's not this unit's turn yet" trying to pull
+    // two duplicate ships mid-round).
+    if (currentUserRole !== 'dm' && typeof window.spendTokenAp === 'function' && !window.spendTokenAp(tok.ship_marker_id, 1)) return;
 
     // Also remove the carrier's deployed squadron tokens (is_strike_craft
     // with parent_id = this vessel). Grid tokens only: ship_deployed is
@@ -447,3 +449,37 @@ window.checkBattleTokenDestroyed = async function(vessel) {
     if (typeof window.renderBattleMapPanel === 'function') window.renderBattleMapPanel();
     if (typeof loadBattlefieldSalvage === 'function') loadBattlefieldSalvage();
 };
+
+/* --- Weapons start a battle ready (DM decision 2026-12-01) ---
+   Playtest 2026-11-28: the Gravity came into round 1 with its guns still "on
+   cooldown" from an earlier fight. Now, the first time a ship appears on a
+   battle's grid (launch, wave, reinforcement or a manual add), its weapons'
+   cooldown and overheat are set to 0. Ammo is NOT refilled. The ids already
+   done are kept on the battle (battle_encounters.weapons_ready), so a ship
+   withdrawn and put back later in the same battle does NOT get a free reset.
+   Runs in the DM's browser only. */
+let weaponsReadyInFlight = false;
+async function readyNewShipsWeapons() {
+    const enc = window.globalBattleEncounterCache;
+    if (!enc || currentUserRole !== 'dm' || weaponsReadyInFlight) return;
+    const done = new Set(Array.isArray(enc.weapons_ready) ? enc.weapons_ready : []);
+    const fresh = Array.from(new Set((enc.tokens || []).map(t => t.ship_marker_id))).filter(id => id && !done.has(id) && globalShipMarkersCache.some(m => m.id === id));
+    if (!fresh.length) return;
+    weaponsReadyInFlight = true;
+    try {
+        fresh.forEach(id => done.add(id));
+        enc.weapons_ready = Array.from(done); // recorded first, so a reload mid-way can't reset a ship twice
+        const { error: encErr } = await db.from('battle_encounters').update({ weapons_ready: enc.weapons_ready }).eq('id', enc.id);
+        if (encErr) { console.error('weapons ready: could not record the ships', encErr); return; }
+        for (const id of fresh) {
+            const v = globalShipMarkersCache.find(m => m.id === id);
+            const ws = v && Array.isArray(v.ship_weapons) ? v.ship_weapons : [];
+            if (!ws.some(w => w && ((w.cooldown || 0) > 0 || (w.overheat || 0) > 0 || w.fired_prev_round || w.fired_this_round))) continue;
+            ws.forEach(w => { if (!w) return; w.cooldown = 0; w.overheat = 0; if ('fired_prev_round' in w) w.fired_prev_round = false; if ('fired_this_round' in w) w.fired_this_round = false; });
+            const { error } = await db.from('ship_markers').update({ ship_weapons: ws }).eq('id', id);
+            if (error) console.error('weapons ready: could not reset', v.name, error);
+        }
+    } finally { weaponsReadyInFlight = false; }
+}
+window.readyNewShipsWeapons = readyNewShipsWeapons;
+window.onBattleMapRender('weapons-ready', readyNewShipsWeapons, 90);
