@@ -52,6 +52,8 @@ const CATS = [
     { key: 'lore', tab: 'SECTOR LORE', title: 'SECTOR LORE & INTEL', icon: '<circle cx="12" cy="12" r="3"></circle><ellipse cx="12" cy="12" rx="10" ry="4"></ellipse>' },
     { key: 'npcs', tab: 'KEY NPCS', title: 'KEY NPCS & CONTACTS', icon: '<circle cx="12" cy="8" r="4"></circle><path d="M4 21c1-4 4-6 8-6s7 2 8 6"></path>' },
     { key: 'docs', tab: 'DOCUMENTS', title: 'DOCUMENTS & LOGS', icon: '<path d="M6 3h9l4 4v14H6z"></path><path d="M14 3v5h5"></path>' },
+    // Session recaps ("Previously on Task Force Black"), split out of Documents (DM request 2026-12-01).
+    { key: 'recaps', tab: 'RECAPS', title: 'SESSION RECAPS', icon: '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>' },
     // DM's own planning notes: the tab only exists for the DM (entries stay is_hidden as well).
     { key: 'prep', tab: 'SESSION PREP', title: 'SESSION PREP (DM ONLY)', dmOnly: true, icon: '<rect x="5" y="4" width="14" height="17"></rect><path d="M9 4V2h6v2"></path><path d="M8 10h8M8 14h8M8 18h5"></path>' }
 ];
