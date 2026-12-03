@@ -125,6 +125,73 @@ function tearSvg(n) {
     return svg;
 }
 
+
+// Transforms on the whole page (mirror, shudder), combined like D.filters.
+D.transforms = D.transforms || {};
+function applyTransforms() {
+    const parts = Object.values(D.transforms).filter(Boolean);
+    document.documentElement.style.transform = parts.length ? parts.join(' ') : '';
+    document.documentElement.style.transformOrigin = parts.length ? 'center center' : '';
+}
+// A grainy texture (made once, in a canvas) for the aging panel.
+function grainUrl() {
+    if (D.grain) return D.grain;
+    try {
+        const c = document.createElement('canvas'); c.width = c.height = 96; const g = c.getContext('2d'); const img = g.createImageData(96, 96);
+        for (let i = 0; i < img.data.length; i += 4) { const v = 120 + Math.random() * 135; img.data[i] = v; img.data[i + 1] = v * 0.92; img.data[i + 2] = v * 0.78; img.data[i + 3] = 255; }
+        g.putImageData(img, 0, 0); g.strokeStyle = 'rgba(40,25,10,0.5)';
+        for (let i = 0; i < 6; i++) { g.beginPath(); const x = Math.random() * 96; g.moveTo(x, 0); g.lineTo(x + (Math.random() - 0.5) * 20, 96); g.stroke(); }
+        D.grain = c.toDataURL();
+    } catch (e) { D.grain = ''; }
+    return D.grain;
+}
+// A visible panel to age: a decent-sized floating box on screen, not the whole page.
+function pickPanel() {
+    const W = window.innerWidth, H = window.innerHeight, out = [];
+    document.querySelectorAll('body *[id], body .dt-pop').forEach(el => {
+        if (el.closest('#dread-layer')) return;
+        const r = el.getBoundingClientRect();
+        if (r.width < 200 || r.height < 110 || r.width * r.height > W * H * 0.6 || r.right < 0 || r.bottom < 0 || r.left > W || r.top > H) return;
+        const cs = getComputedStyle(el);
+        if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) < 0.2) return;
+        if (cs.position !== 'fixed' && cs.position !== 'absolute') return;
+        out.push(el);
+    });
+    return out.length ? out[Math.floor(Math.random() * out.length)] : null;
+}
+// Text swaps (corrupt / almost-English): a few visible labels change, then change back.
+const GLITCH = '#%&@$*!?/\\|<>[]{}=+~^';
+function corruptWord(w) { return w.replace(/[A-Za-z0-9]/g, (c) => (Math.random() < 0.55 ? GLITCH[Math.floor(Math.random() * GLITCH.length)] : c)); }
+const LOOKALIKE = { A: 'AEO', E: 'EAI', I: 'IEY', O: 'OUA', U: 'UOV', B: 'BDP', C: 'CGO', D: 'DBO', G: 'GCQ', H: 'HN', K: 'KX', L: 'LI', M: 'MNW', N: 'NMH', P: 'PRB', R: 'RPK', S: 'SZ', T: 'TF', V: 'VUY', W: 'WMV', Y: 'YV' };
+function almostWord(w) {
+    // Keeps the first and last letters and the length; swaps a couple of inner letters for look-alikes.
+    if (w.length < 3) return w;
+    const a = w.split(''), idx = []; for (let i = 1; i < a.length - 1; i++) if (/[A-Za-z]/.test(a[i])) idx.push(i);
+    const swaps = Math.max(1, Math.round(idx.length / 3));
+    for (let k = 0; k < swaps && idx.length; k++) {
+        const i = idx.splice(Math.floor(Math.random() * idx.length), 1)[0], up = a[i].toUpperCase(), opts = (LOOKALIKE[up] || up).replace(up, '');
+        if (opts) { const c = opts[Math.floor(Math.random() * opts.length)]; a[i] = a[i] === up ? c : c.toLowerCase(); }
+    }
+    if (idx.length > 1 && Math.random() < 0.5) { const i = idx[0], j = idx[1]; const t = a[i]; a[i] = a[j]; a[j] = t; }
+    return a.join('');
+}
+async function swapText(s, fn) {
+    const W = window.innerWidth, H = window.innerHeight;
+    const nodes = [];
+    document.querySelectorAll('h1, h2, h3, h4, .dt-head span, button, .hud-tab-btn, label').forEach(el => {
+        if (el.closest('#dread-layer, #dread-box')) return;
+        const r = el.getBoundingClientRect(); if (r.width < 8 || r.bottom < 0 || r.top > H || r.left > W || r.right < 0) return;
+        el.childNodes.forEach(n => { if (n.nodeType === 3 && /[A-Za-z]{3,}/.test(n.nodeValue) && n.nodeValue.trim().length <= 40) nodes.push(n); });
+    });
+    if (!nodes.length) return false;
+    const pick = []; const count = Math.min(nodes.length, [1, 3, 6][s - 1]);
+    while (pick.length < count) { const n = nodes.splice(Math.floor(Math.random() * nodes.length), 1)[0]; pick.push({ n, was: n.nodeValue, now: n.nodeValue.replace(/[A-Za-z0-9]+/g, fn) }); }
+    pick.forEach(x => { x.n.nodeValue = x.now; });
+    await wait([1200, 1800, 2600][s - 1]);
+    pick.forEach(x => { if (x.n.nodeValue === x.now) x.n.nodeValue = x.was; }); // a re-render in between already put the real text back
+    return true;
+}
+
 /* ---------- sound ---------- */
 let ctx = null, master = null;
 function audio() {
@@ -300,6 +367,126 @@ const FX = {
             fakeLine(Object.assign({}, src), [6000, 10000, 15000][s - 1]);
             return true;
         } },
+    /* ---- phase 2a (2026-12-03) ---- */
+    dust: { label: 'DUST', group: 'screen', notice: () => 'Dust drifted across the screen.',
+        run: async (s, reduced) => {
+            const n = reduced ? 18 : [24, 45, 80][s - 1], W = window.innerWidth, H = window.innerHeight, ms = [9000, 12000, 16000][s - 1];
+            const box = piece('opacity:0;');
+            const motes = Array.from({ length: n }, () => {
+                const m = document.createElement('div'), z = 1 + Math.random() * 2.5;
+                m.style.cssText = `position:absolute; width:${z}px; height:${z}px; border-radius:50%; background:#d4c5a9; opacity:${(0.25 + Math.random() * 0.5).toFixed(2)}; filter:blur(${z > 2.5 ? 1 : 0}px);`;
+                box.appendChild(m);
+                return { m, x: Math.random() * W, y: Math.random() * H, vx: (Math.random() - 0.5) * 12, vy: 4 + Math.random() * 14, ph: Math.random() * 6.28 };
+            });
+            let last = performance.now();
+            await tween(ms, p => {
+                const now = performance.now(), dt = (now - last) / 1000; last = now;
+                box.style.opacity = String(Math.min(1, p * 6, (1 - p) * 4));
+                motes.forEach(o => { o.x += (o.vx + 6 * Math.sin(o.ph + now / 1400)) * dt; o.y += o.vy * dt; if (o.y > H) o.y = -4; o.m.style.transform = `translate(${o.x.toFixed(1)}px, ${o.y.toFixed(1)}px)`; });
+            });
+            box.remove(); return true;
+        } },
+    dim_edges: { label: 'DIM EDGES', group: 'screen', notice: () => 'The edges of the screen dimmed for a while.',
+        run: async (s, reduced) => {
+            const a = reduced ? 0.35 : [0.35, 0.5, 0.65][s - 1], d = piece(`background:radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,${a}) 100%); opacity:0;`);
+            await tween(3000, p => { d.style.opacity = String(ease(p)); });
+            await wait([6000, 9000, 14000][s - 1]);
+            await tween(3000, p => { d.style.opacity = String(1 - ease(p)); });
+            d.remove(); return true;
+        } },
+    mirror: { label: 'MIRROR', group: 'screen', motion: true, notice: () => 'For a second, the screen was its own reflection.',
+        run: async (s) => {
+            const token = D.mirrorToken = {};
+            D.transforms.mirror = 'scaleX(-1)'; applyTransforms();
+            await wait([700, 1000, 1600][s - 1]);
+            if (D.mirrorToken === token) { delete D.transforms.mirror; applyTransforms(); }
+            return true;
+        } },
+    shudder: { label: 'SHUDDER', group: 'screen', motion: true, notice: () => 'The screen shuddered, like something huge hit the hull.',
+        run: async (s) => {
+            const amp = [2, 4, 7][s - 1], token = D.shudderToken = {};
+            await tween(1600, p => { if (D.shudderToken !== token) return; const k = Math.sin(p * Math.PI * 2 * 3) * amp * Math.pow(1 - p, 1.5); D.transforms.shudder = `translate(${(k * 0.4).toFixed(2)}px, ${k.toFixed(2)}px)`; applyTransforms(); });
+            if (D.shudderToken === token) { delete D.transforms.shudder; applyTransforms(); }
+            return true;
+        } },
+    ghost_cursor: { label: 'GHOST CURSOR', group: 'screen', notice: () => 'A second cursor followed yours for a while.',
+        run: async (s) => {
+            if (!window.matchMedia || !window.matchMedia('(pointer: fine)').matches) return false; // phones: nothing to follow
+            const g = document.createElement('div');
+            g.style.cssText = 'position:absolute; left:0; top:0; width:14px; height:20px; pointer-events:none; opacity:0; background:url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="14" height="20"><path d="M1 1 L1 16 L5 12 L8 19 L10 18 L7 11 L13 11 Z" fill="#d4c5a9" stroke="#000" stroke-width="1"/></svg>') + '") no-repeat;';
+            layer().appendChild(g);
+            const trail = []; const mv = (e) => trail.push({ t: performance.now(), x: e.clientX, y: e.clientY });
+            document.addEventListener('mousemove', mv, { passive: true });
+            const lag = [450, 320, 220][s - 1], top = [0.3, 0.45, 0.6][s - 1];
+            await tween([8000, 12000, 18000][s - 1], p => {
+                const t = performance.now() - lag; while (trail.length > 2 && trail[1].t <= t) trail.shift();
+                const q = trail[0]; if (q) g.style.transform = `translate(${q.x}px, ${q.y}px)`;
+                g.style.opacity = String(top * Math.min(1, p * 8, (1 - p) * 8));
+            });
+            document.removeEventListener('mousemove', mv); g.remove(); return true;
+        } },
+    aging: { label: 'AGING PANEL', group: 'screen', notice: () => 'One panel looked centuries old for a moment.',
+        run: async (s, reduced) => {
+            const el = pickPanel(); if (!el) return false;
+            const r = el.getBoundingClientRect();
+            const k = reduced ? 0.5 : [0.6, 0.85, 1][s - 1];
+            const prev = el.style.filter;
+            el.style.filter = `${prev || ''} sepia(${0.9 * k}) contrast(${1 + 0.25 * k}) brightness(${1 - 0.3 * k}) blur(${(0.6 * k).toFixed(2)}px)`.trim();
+            const grain = piece(`left:${r.left}px; top:${r.top}px; width:${r.width}px; height:${r.height}px; right:auto; bottom:auto; opacity:${(0.55 * k).toFixed(2)}; mix-blend-mode:multiply; background-image:url(${grainUrl()}), linear-gradient(90deg, rgba(60,40,20,0.35), rgba(60,40,20,0) 18%, rgba(60,40,20,0) 82%, rgba(60,40,20,0.35));`);
+            await wait([2000, 3200, 5000][s - 1]);
+            el.style.filter = prev; grain.remove(); return true; // snaps back
+        } },
+    clock_slip: { label: 'CLOCK SLIP', group: 'text', notice: () => 'The clock ticked backwards for a second.',
+        run: async (s) => {
+            const el = document.getElementById('clock-ticker-text'); if (!el || typeof window.formatUniverseTime !== 'function') return false;
+            const h = Math.round(Number(window.universeTimeHours) || 0);
+            for (let i = 1; i <= s + 1; i++) { el.innerText = window.formatUniverseTime(Math.max(0, h - i)); await wait(380); }
+            await wait(500);
+            if (typeof window.updateCalendarDisplay === 'function') window.updateCalendarDisplay(); else el.innerText = window.formatUniverseTime(h);
+            return true;
+        } },
+    two_clocks: { label: 'TWO CLOCKS', group: 'text', notice: () => 'The clock showed two different times at once.',
+        run: async (s) => {
+            const el = document.getElementById('clock-ticker-text'); if (!el || typeof window.formatUniverseTime !== 'function') return false;
+            const h = Math.round(Number(window.universeTimeHours) || 0), off = (Math.random() < 0.5 ? -1 : 1) * Math.round(24 * 360 * (3 + Math.random() * 400));
+            const ghost = document.createElement('span');
+            ghost.setAttribute('data-dread', '1');
+            ghost.style.cssText = 'display:block; opacity:0; font-size:0.85em; line-height:1; transition:opacity 0.8s ease;';
+            ghost.textContent = window.formatUniverseTime(Math.max(0, h + off));
+            el.appendChild(ghost); requestAnimationFrame(() => { ghost.style.opacity = '0.45'; });
+            await wait([2500, 4000, 6000][s - 1]);
+            ghost.style.opacity = '0'; await wait(800); ghost.remove(); return true;
+        } },
+    corrupt: { label: 'CORRUPT TEXT', group: 'text', notice: () => 'Some of the text on screen turned to garbage for a moment.',
+        run: async (s) => swapText(s, corruptWord) },
+    almost_english: { label: 'ALMOST ENGLISH', group: 'text', notice: () => 'For a moment the labels were almost words. Not quite.',
+        run: async (s) => swapText(s, almostWord) },
+    stale_text: { label: 'STALE LINE', group: 'comms', notice: () => 'One chat line greyed and aged, then came back.',
+        run: async (s) => {
+            const feeds = ['comms-chat-feed', 'bm-comms-chat-feed'].map(i => document.getElementById(i)).filter(f => f && f.offsetParent !== null);
+            const lines = feeds.flatMap(f => Array.from(f.children)).filter(l => { const r = l.getBoundingClientRect(); return r.height > 8 && r.bottom > 0 && r.top < window.innerHeight; });
+            if (!lines.length) return false;
+            const l = lines[Math.floor(Math.random() * lines.length)], prev = l.style.filter, prevO = l.style.opacity;
+            await tween(3000, p => { l.style.filter = `grayscale(${p}) sepia(${0.6 * p}) blur(${(0.5 * p).toFixed(2)}px)`; l.style.opacity = String(1 - 0.55 * p); });
+            await wait([2500, 4000, 7000][s - 1]);
+            l.style.filter = prev; l.style.opacity = prevO; return true;
+        } },
+    echo: { label: 'ECHO', group: 'comms', notice: () => 'Your last message appeared again under your name.',
+        run: async (s) => {
+            const me = myId();
+            const src = (typeof chatLogsList !== 'undefined' ? chatLogsList : []).filter(l => l && !l.__dread && l.sender_id === me && l.message_type === 'text').slice(-1)[0];
+            if (!src) return FX.deja_vu.run(s);
+            fakeLine(Object.assign({}, src), [6000, 10000, 15000][s - 1]);
+            return true;
+        } },
+    neg_stamp: { label: 'NEGATIVE TIME', group: 'comms', notice: (p) => `A message arrived stamped -00:03, from the future: "${(p.params && p.params.text) || '...'}"`,
+        run: async (s, reduced, p) => {
+            const me = profiles().find(x => x.id === myId());
+            const name = String((p.params && p.params.name) || (me && me.username) || 'Commander').slice(0, 40);
+            const text = String((p.params && p.params.text) || '...').slice(0, 300);
+            fakeLine({ sender_id: 'dread', __dreadName: name, __dreadStamp: '-00:0' + (1 + Math.floor(Math.random() * 9)), content: text, message_type: 'text' }, [7000, 10000, 15000][s - 1]);
+            return true;
+        } },
     bed_on: { label: 'STONE BED ON', group: 'bed', hidden: true, notice: () => 'A low, crumbling sound started.',
         run: async (s) => startBed(s) },
     bed_off: { label: 'STONE BED OFF', group: 'bed', hidden: true, notice: () => null,
@@ -412,7 +599,7 @@ window.fireDread = function (fx, overrides) {
     if (!isDm() || !(FX[fx] || fx === 'combo')) return null;
     const f = Object.assign(formState(), overrides || {});
     if ((f.who === 'only' || f.who === 'except') && !f.target) { notice('Pick a player first.'); return null; }
-    const p = { v: 1, id: Math.random().toString(36).slice(2) + Date.now().toString(36), fx, strength: f.strength, who: f.who, target: f.who === 'all' ? null : f.target, from: myId(), params: (fx === 'wrong_chat' || (fx === 'combo' && f.combo === 'dead_air')) ? { name: f.name || 'UNKNOWN', text: f.text || 'is anyone else hearing this' } : null };
+    const p = { v: 1, id: Math.random().toString(36).slice(2) + Date.now().toString(36), fx, strength: f.strength, who: f.who, target: f.who === 'all' ? null : f.target, from: myId(), params: (fx === 'wrong_chat' || (fx === 'combo' && f.combo === 'dead_air')) ? { name: f.name || 'UNKNOWN', text: f.text || 'is anyone else hearing this' } : fx === 'neg_stamp' ? { name: f.name || null, text: f.text || '...' } : null };
     if (fx === 'combo') p.combo = f.combo;
     if (fx === 'bed_on' || fx === 'bed_off') {
         clearInterval(D.bedTimer); D.bedTimer = null;
@@ -460,9 +647,10 @@ function renderBox() {
         <label style="display:flex; align-items:center; gap:6px; font-size:10px; color:#ffaa00; cursor:pointer; margin:2px 0 4px;"><input type="checkbox" id="dread-preview" style="width:auto; margin:0;"> PREVIEW on my screen only</label>
         ${group('sound', 'SOUND')}
         ${group('screen', 'SCREEN')}
+        ${group('text', 'TEXT')}
         ${group('comms', 'COMMS (only in their browser, never saved)')}
-        <input type="text" id="dread-chat-name" maxlength="40" placeholder="Wrong chat: sender name (UNKNOWN)" style="width:100%; box-sizing:border-box; margin:4px 0 2px; font-size:10px;">
-        <input type="text" id="dread-chat-text" maxlength="300" placeholder="Wrong chat: the message" style="width:100%; box-sizing:border-box; margin:0 0 4px; font-size:10px;">
+        <input type="text" id="dread-chat-name" maxlength="40" placeholder="Wrong chat / negative time: sender name" style="width:100%; box-sizing:border-box; margin:4px 0 2px; font-size:10px;">
+        <input type="text" id="dread-chat-text" maxlength="300" placeholder="Wrong chat / negative time: the message" style="width:100%; box-sizing:border-box; margin:0 0 4px; font-size:10px;">
         <div class="tl-hint" style="margin-top:6px;">COMBOS (one click, several effects in order; DEAD AIR uses the wrong-chat boxes)</div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px;">${Object.keys(COMBOS).map(k => `<button type="button" class="layer-edit" style="margin:0; padding:6px 4px; font-size:10px;" title="${esc(COMBOS[k].steps.map(st => FX[st.fx].label).join(' → '))}" onclick="window.fireDreadCombo('${k}')">${esc(COMBOS[k].label)}</button>`).join('')}</div>
         <div class="tl-hint" style="margin-top:6px;">BACKGROUND: crumbling stone (loops until stopped)</div>
@@ -481,7 +669,7 @@ window.renderDreadBox = renderBox;
 window.openDreadBox = function (btn) {
     if (!panelOn()) return;
     let box = document.getElementById('dread-box');
-    if (!box) { box = document.createElement('div'); box.id = 'dread-box'; box.className = 'dt-pop'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Dread effects'); box.style.borderColor = '#ff3333'; document.body.appendChild(box); }
+    if (!box) { box = document.createElement('div'); box.id = 'dread-box'; box.className = 'dt-pop'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Dread effects'); box.style.borderColor = '#ff3333'; box.style.maxHeight = 'calc(100vh - 60px)'; box.style.overflowY = 'auto'; document.body.appendChild(box); }
     if (box.style.display === 'block') { window.closeDreadBox(); return; }
     box.style.display = 'block';
     renderBox();

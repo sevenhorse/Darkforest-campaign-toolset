@@ -2333,7 +2333,7 @@ window.renderChatFeed = function() {
         let contentHTML = window.chatContentHtml(log);
         if (log.message_type === 'roll' && log.roll_data) { contentHTML = `<strong style="font-size:12px;">${contentHTML}</strong><br><span style="font-size:9px; color:#6b826a;">${window.chatBreakdownHtml(log.roll_data.breakdown)}</span>`; }
         if (log.message_type === 'ping' && log.roll_data) { contentHTML = `${contentHTML} <button class="layer-edit" onclick="window.jumpToPingLocation(${Number(log.roll_data.x) || 0}, ${Number(log.roll_data.y) || 0})" style="padding:2px 8px; font-size:9px; margin-left:6px;">JUMP TO LOCATION</button>`; }
-        html += `<div style="background: rgba(6,9,7,0.6); padding: 6px; border-left: 2px solid ${headerColor}; border-radius: 2px;"><div style="font-size: 9px; color: ${headerColor}; margin-bottom: 2px;">${prefix} <strong>${log.message_type === 'system' ? 'SYSTEM' : senderName}</strong></div><div style="font-size: 11px; color: #d4c5a9;${log.message_type === 'system' ? ' white-space: pre-line;' : ''}">${contentHTML}</div></div>`;
+        html += `<div style="background: rgba(6,9,7,0.6); padding: 6px; border-left: 2px solid ${headerColor}; border-radius: 2px;"><div style="font-size: 9px; color: ${headerColor}; margin-bottom: 2px;">${prefix} <strong>${log.message_type === 'system' ? 'SYSTEM' : senderName}</strong>${log.__dreadStamp ? ` <span style="color:#6b826a;">${window.escapeHtml(log.__dreadStamp)}</span>` : ''}</div><div style="font-size: 11px; color: #d4c5a9;${log.message_type === 'system' ? ' white-space: pre-line;' : ''}">${contentHTML}</div></div>`;
     });
     closeFoldRun();
     const finalHtml = html || '<span style="font-size:10px; color:#6b826a;">No messages in this channel yet.</span>';
