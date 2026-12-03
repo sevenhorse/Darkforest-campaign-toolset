@@ -346,12 +346,16 @@ const LULLABY = [[64, .5], [64, .5], [67, 2], [64, .5], [64, .5], [67, 2], [64, 
     [62, .5], [64, .5], [65, 1], [62, 1], [62, .5], [64, .5], [65, 2], [62, .5], [65, .5], [71, .5], [69, .5], [67, 1], [71, 1], [72, 2]];
 // Slowed and extended 2026-12-03 (DM): about half speed; subtle plays the tune once, noticeable twice
 // (the second time more wrong), loud twice and then starts a third time and stops mid-phrase.
-function lullaby(s) {
+// short (ambient mode, DM 2026-12-03): just the opening line, about 11 s, then it stops.
+function lullaby(s, short) {
     const c = audio(); if (!c) return false;
     const passes = [1, 2, 2][s - 1];
     let seq = [];
-    for (let k = 0; k < passes; k++) seq = seq.concat(LULLABY.map(n => [n[0], n[1], k]));
-    if (s === 3) seq = seq.concat(LULLABY.slice(0, 8).map(n => [n[0], n[1], 2]));
+    if (short) seq = LULLABY.slice(0, 6).map(n => [n[0], n[1], 0]);
+    else {
+        for (let k = 0; k < passes; k++) seq = seq.concat(LULLABY.map(n => [n[0], n[1], k]));
+        if (s === 3) seq = seq.concat(LULLABY.slice(0, 8).map(n => [n[0], n[1], 2]));
+    }
     const wrong = new Set();
     seq.forEach((n, i) => { if (i > 2 && Math.random() < [0.05, 0.08, 0.12][s - 1] * (1 + n[2])) wrong.add(i); });
     const dest = out(c, (Math.random() - 0.5) * 0.6); dest.gain.value = [0.35, 0.5, 0.65][s - 1];
@@ -696,7 +700,7 @@ const FX = {
     /* ---- phase 2b sounds (2026-12-03) ---- */
     heartbeat: { label: 'HEARTBEAT', group: 'sound', notice: () => 'A slow heartbeat played.', run: async (s) => heartbeat(s) },
     whisper: { label: 'WHISPER', group: 'sound', notice: () => 'A faint whisper played, too quiet to make out.', run: async (s) => whisper(s) },
-    lullaby: { label: 'LULLABY', group: 'sound', notice: () => 'A music box played a lullaby, slightly wrong.', run: async (s) => lullaby(s) },
+    lullaby: { label: 'LULLABY', group: 'sound', notice: () => 'A music box played a lullaby, slightly wrong.', run: async (s, reduced, p) => lullaby(s, !!(p && p.params && p.params.short)) },
     answer_knock: { label: 'ANSWERING KNOCK', group: 'sound', notice: () => 'Something knocked back the rhythm of your last clicks.', run: async (s) => answerKnock(s) },
     groan: { label: 'HULL GROAN', group: 'sound', notice: () => 'The hull groaned.', run: async (s) => groan(s) },
     metal: { label: 'METAL SETTLING', group: 'sound', notice: () => 'Metal pinged and settled somewhere.', run: async (s) => metal(s) },
@@ -882,7 +886,7 @@ D.ambientTick = function () {
     else {
         const one = Math.random() < 0.5 || players.length === 1;
         const target = one ? players[Math.floor(Math.random() * players.length)] : null;
-        const p = { v: 1, id: Math.random().toString(36).slice(2) + Date.now().toString(36), fx, strength: ambStrength(a.drift), who: one ? 'only' : 'all', target: target ? target.id : null, from: myId(), params: null, ambient: true };
+        const p = { v: 1, id: Math.random().toString(36).slice(2) + Date.now().toString(36), fx, strength: ambStrength(a.drift), who: one ? 'only' : 'all', target: target ? target.id : null, from: myId(), params: fx === 'lullaby' ? { short: true } : null, ambient: true };
         const ok = send(p);
         entry = { at: Date.now(), fx, s: p.strength, to: one ? (target.username || 'Commander') : 'everyone', sent: ok };
     }
