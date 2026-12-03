@@ -135,7 +135,9 @@ function audio() {
     }
     if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { /* needs a click first */ } }
     const AE = window.AudioEngine;
-    master.gain.value = AE && AE.isSfxMuted && AE.isSfxMuted() ? 0 : (AE && AE.getSfxVolume ? AE.getSfxVolume() : 1);
+    const vol = AE && AE.isSfxMuted && AE.isSfxMuted() ? 0 : (AE && AE.getSfxVolume ? AE.getSfxVolume() : 1);
+    if ((D.silenceEnd || 0) > performance.now()) D.silenceGain = vol; // a SILENCE is running: it restores to this
+    else master.gain.value = vol;
     return ctx;
 }
 function sfxMuted() { const AE = window.AudioEngine; return !!(AE && AE.isSfxMuted && AE.isSfxMuted()) || !!(AE && AE.getSfxVolume && AE.getSfxVolume() === 0); }
@@ -205,18 +207,33 @@ const FX = {
         run: async (s) => playKnock(s, true) },
     silence: { label: 'SILENCE', group: 'sound', notice: () => 'All sound cut out for a moment.',
         run: async (s) => {
-            const ms = [4000, 8000, 15000][s - 1];
-            if (window.AudioEngine && window.AudioEngine.duckMusic) window.AudioEngine.duckMusic(ms);
-            if (ctx && master) { const t = ctx.currentTime, v = master.gain.value; master.gain.cancelScheduledValues(t); master.gain.setValueAtTime(v, t); master.gain.linearRampToValueAtTime(0, t + 0.3); master.gain.setValueAtTime(0, t + ms / 1000); master.gain.linearRampToValueAtTime(v, t + ms / 1000 + 3); }
+            // Stacking: a second SILENCE extends the first (never cuts it short).
+            const now = performance.now(), was = (D.silenceEnd || 0) > now;
+            const end = Math.max(D.silenceEnd || 0, now + [4000, 8000, 15000][s - 1]);
+            D.silenceEnd = end;
+            if (window.AudioEngine && window.AudioEngine.duckMusic) window.AudioEngine.duckMusic(end - now);
+            if (ctx && master) {
+                if (!was) D.silenceGain = master.gain.value;
+                const t = ctx.currentTime, hold = (end - now) / 1000;
+                master.gain.cancelScheduledValues(t); master.gain.setValueAtTime(master.gain.value, t);
+                master.gain.linearRampToValueAtTime(0, t + 0.3); master.gain.setValueAtTime(0, t + hold);
+                master.gain.linearRampToValueAtTime(D.silenceGain, t + hold + 3);
+            }
             return true;
         } },
     blackout: { label: 'BLACKOUT', group: 'screen', notice: () => 'The screen went black for a moment.',
         run: async (s, reduced) => {
-            const d = piece('background:#000; opacity:0;'); const top = reduced ? 0.6 : 1;
-            await tween(160, p => { d.style.opacity = String(top * p); });
-            await wait([500, 900, 1500][s - 1]);
-            await tween(450, p => { d.style.opacity = String(top * (1 - p)); });
-            d.remove(); return true;
+            const hold = [500, 900, 1500][s - 1];
+            // Stacking: while one blackout is up, another just keeps it dark longer. Repeated clicks can
+            // never turn into flashing (safety rule: nothing faster than ~3 changes a second).
+            if (D.blackout) { D.blackout.until = Math.max(D.blackout.until, performance.now() + hold); if (!reduced) D.blackout.top = 1; return true; }
+            const B = D.blackout = { d: piece('background:#000; opacity:0;'), top: reduced ? 0.6 : 1, until: Infinity };
+            await tween(160, p => { B.d.style.opacity = String(B.top * p); });
+            B.until = Math.max(B.until === Infinity ? 0 : B.until, performance.now() + hold);
+            while (performance.now() < B.until) { B.d.style.opacity = String(B.top); await wait(Math.min(200, B.until - performance.now())); }
+            if (D.blackout === B) D.blackout = null;
+            await tween(450, p => { B.d.style.opacity = String(B.top * (1 - p)); });
+            B.d.remove(); return true;
         } },
     tear: { label: 'SCREEN TEAR', group: 'screen', motion: true, notice: () => 'The screen glitched for everyone else.',
         run: async (s) => {
@@ -230,8 +247,11 @@ const FX = {
                 return { amp: T.amp * (0.35 + Math.random() * 0.65) * (Math.random() < 0.5 ? -1 : 1), speed: 0.6 + Math.random() * 1.4, phase: Math.random() * Math.PI };
             });
             let bands = layout(), slice = 0;
+            // Stacking: a new tear takes over (the filter is rebuilt for it) and the old one stops quietly.
+            const token = D.tearToken = {};
             D.filters.tear = 'url(#dread-tear)'; applyFilters();
             await tween(T.ms, p => {
+                if (D.tearToken !== token) return;
                 const k = Math.min(T.slices - 1, Math.floor(p * T.slices));
                 if (k !== slice) { slice = k; bands = layout(); }
                 const env = Math.sin(Math.PI * p); // swells in and out: no hard start or stop
@@ -239,7 +259,7 @@ const FX = {
                 const sp = Math.max(0, Math.round(T.split * env * 10) / 10);
                 sr.setAttribute('dx', String(sp)); sg.setAttribute('dx', String(-sp));
             });
-            delete D.filters.tear; applyFilters();
+            if (D.tearToken === token) { D.tearToken = null; delete D.filters.tear; applyFilters(); }
             return true;
         } },
     pressure: { label: 'PRESSURE', group: 'screen', notice: () => 'The edges of the screen closed in, then let go.',
@@ -255,12 +275,16 @@ const FX = {
         } },
     fade: { label: 'SEPIA FADE', group: 'screen', notice: () => 'The colour drained out of the screen for a moment.',
         run: async (s, reduced) => {
+            // Stacking: a new fade starts from wherever the screen is now and takes over; the old one stops.
             const k = reduced ? 0.5 : [0.55, 0.8, 1][s - 1];
-            const set = (p) => { D.filters.fade = `sepia(${(0.9 * k * p).toFixed(3)}) saturate(${(1 - 0.5 * k * p).toFixed(3)}) brightness(${(1 - 0.18 * k * p).toFixed(3)})`; applyFilters(); };
-            await tween(2000, p => set(ease(p)));
+            const token = D.fadeToken = {};
+            const set = (amt) => { if (D.fadeToken !== token) return; D.fadeAmt = amt; D.filters.fade = `sepia(${(0.9 * amt).toFixed(3)}) saturate(${(1 - 0.5 * amt).toFixed(3)}) brightness(${(1 - 0.18 * amt).toFixed(3)})`; applyFilters(); };
+            const from = D.fadeAmt || 0, top = Math.max(k, from);
+            await tween(2000 * Math.max(0.15, 1 - from / top), p => set(from + (top - from) * ease(p)));
             await wait([1500, 2500, 4000][s - 1]);
-            await tween(2000, p => set(1 - ease(p)));
-            delete D.filters.fade; applyFilters(); return true;
+            await tween(2000, p => set(top * (1 - ease(p))));
+            if (D.fadeToken === token) { D.fadeToken = null; D.fadeAmt = 0; delete D.filters.fade; applyFilters(); }
+            return true;
         } },
     wrong_chat: { label: 'WRONG CHAT', group: 'comms', notice: (p) => `A message from "${(p.params && p.params.name) || 'UNKNOWN'}" appeared, then vanished.`,
         run: async (s, reduced, p) => {
@@ -282,6 +306,21 @@ const FX = {
         run: async () => { stopBed(false); return true; } }
 };
 D.FX = FX;
+
+/* Combos: one click, one broadcast; each browser plays the steps on its own clock (DM request 2026-12-03).
+   Steps use the strength picked in the panel unless the step says otherwise ('+1' = one louder, max loud). */
+const COMBOS = {
+    collapse: { label: 'COLLAPSE', notice: 'Something knocked, the screen closed in, tore apart and went black.',
+        steps: [{ at: 0, fx: 'knock' }, { at: 2600, fx: 'pressure' }, { at: 4700, fx: 'tear', s: '+1' }, { at: 6300, fx: 'blackout' }] },
+    wrong_room: { label: 'WRONG ROOM', notice: 'The colour drained away, something knocked through the wall, and the last message arrived again.',
+        steps: [{ at: 0, fx: 'fade' }, { at: 1200, fx: 'knock_moving' }, { at: 4200, fx: 'deja_vu' }] },
+    dead_air: { label: 'DEAD AIR', notice: 'All sound cut out, a message arrived from someone who isn\'t there, then a knock.',
+        steps: [{ at: 0, fx: 'silence', s: '+1' }, { at: 3000, fx: 'wrong_chat' }, { at: 6500, fx: 'knock', s: 1 }] },
+    last_light: { label: 'LAST LIGHT', notice: 'The edges closed in until the screen went black.',
+        steps: [{ at: 0, fx: 'pressure', s: 3 }, { at: 2300, fx: 'blackout', s: 3 }] }
+};
+D.COMBOS = COMBOS;
+function stepStrength(base, st) { if (st === '+1') return Math.min(3, base + 1); return st ? clampS(st) : base; }
 
 // A chat line that exists only in this browser for a while: never written to the database.
 function fakeLine(base, ms) {
@@ -307,6 +346,12 @@ function fakeLine(base, ms) {
 
 /* Run one effect on THIS screen. preview = the DM's own check (ignores this device's preference). */
 async function run(p, preview) {
+    if (p.fx === 'combo') {
+        const c = COMBOS[p.combo]; if (!c) return false;
+        if (!preview && window.getDreadPref() === 'off') { notice(c.notice); return false; }
+        c.steps.forEach(st => setTimeout(() => run(Object.assign({}, p, { fx: st.fx, strength: stepStrength(clampS(p.strength), st.s) }), preview), st.at));
+        return true;
+    }
     const def = FX[p.fx]; if (!def) return false;
     let s = clampS(p.strength);
     const pref = preview ? 'full' : window.getDreadPref();
@@ -333,7 +378,7 @@ function targetsMe(p) {
 }
 // Called from js/db.js (presence channel, broadcast event 'dread').
 window.dreadReceive = function (p) {
-    if (!p || typeof p !== 'object' || !FX[p.fx]) return;
+    if (!p || typeof p !== 'object' || !(FX[p.fx] || (p.fx === 'combo' && COMBOS[p.combo]))) return;
     if (p.from && p.from === myId()) return;
     if (!receiving()) return;
     const list = profiles();
@@ -362,11 +407,13 @@ function formState() {
     };
 }
 function targetName(id) { const p = profiles().find(x => x.id === id); return p ? (p.username || 'Commander') : 'that player'; }
+window.fireDreadCombo = function (key) { return COMBOS[key] ? window.fireDread('combo', { combo: key }) : null; };
 window.fireDread = function (fx, overrides) {
-    if (!isDm() || !FX[fx]) return null;
+    if (!isDm() || !(FX[fx] || fx === 'combo')) return null;
     const f = Object.assign(formState(), overrides || {});
     if ((f.who === 'only' || f.who === 'except') && !f.target) { notice('Pick a player first.'); return null; }
-    const p = { v: 1, id: Math.random().toString(36).slice(2) + Date.now().toString(36), fx, strength: f.strength, who: f.who, target: f.who === 'all' ? null : f.target, from: myId(), params: fx === 'wrong_chat' ? { name: f.name || 'UNKNOWN', text: f.text || '...' } : null };
+    const p = { v: 1, id: Math.random().toString(36).slice(2) + Date.now().toString(36), fx, strength: f.strength, who: f.who, target: f.who === 'all' ? null : f.target, from: myId(), params: (fx === 'wrong_chat' || (fx === 'combo' && f.combo === 'dead_air')) ? { name: f.name || 'UNKNOWN', text: f.text || 'is anyone else hearing this' } : null };
+    if (fx === 'combo') p.combo = f.combo;
     if (fx === 'bed_on' || fx === 'bed_off') {
         clearInterval(D.bedTimer); D.bedTimer = null;
         D.bedSent = fx === 'bed_on' ? p : null;
@@ -375,7 +422,7 @@ window.fireDread = function (fx, overrides) {
     if (f.preview) { run(p, true); renderBox(); return p; }
     if (send(p)) {
         const to = p.who === 'all' ? 'everyone' : p.who === 'only' ? targetName(p.target) : `everyone except ${targetName(p.target)}`;
-        notice(`${FX[fx].label} → ${to}`);
+        notice(`${fx === 'combo' ? COMBOS[p.combo].label : FX[fx].label} → ${to}`);
         if (fx === 'bed_off') stopBed(false); // in case the DM was previewing it
     }
     renderBox();
@@ -416,6 +463,8 @@ function renderBox() {
         ${group('comms', 'COMMS (only in their browser, never saved)')}
         <input type="text" id="dread-chat-name" maxlength="40" placeholder="Wrong chat: sender name (UNKNOWN)" style="width:100%; box-sizing:border-box; margin:4px 0 2px; font-size:10px;">
         <input type="text" id="dread-chat-text" maxlength="300" placeholder="Wrong chat: the message" style="width:100%; box-sizing:border-box; margin:0 0 4px; font-size:10px;">
+        <div class="tl-hint" style="margin-top:6px;">COMBOS (one click, several effects in order; DEAD AIR uses the wrong-chat boxes)</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px;">${Object.keys(COMBOS).map(k => `<button type="button" class="layer-edit" style="margin:0; padding:6px 4px; font-size:10px;" title="${esc(COMBOS[k].steps.map(st => FX[st.fx].label).join(' → '))}" onclick="window.fireDreadCombo('${k}')">${esc(COMBOS[k].label)}</button>`).join('')}</div>
         <div class="tl-hint" style="margin-top:6px;">BACKGROUND: crumbling stone (loops until stopped)</div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px;">
             <button type="button" class="layer-edit" style="margin:0; padding:6px 4px; font-size:10px;${bedOn ? ' border-color:#ff6b6b; color:#ff6b6b;' : ''}" onclick="window.fireDread('bed_on')">${bedOn ? '● RUNNING (resend)' : 'START'}</button>
