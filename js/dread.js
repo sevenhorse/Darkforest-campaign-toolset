@@ -51,7 +51,7 @@ window.getDreadPref = () => storedPref() || 'full';
 window.setDreadPref = function (v) {
     if (!['full', 'reduced', 'off'].includes(v)) return;
     try { localStorage.setItem(PREF_KEY, v); } catch (e) { /* storage blocked: the setting just is not remembered */ }
-    if (v === 'off') stopBed(true);
+    if (v === 'off') { stopBed(true); stopHum(true); }
     else if (D.bed) setBedVolume(D.bed.strength);
     syncPrefUi();
 };
@@ -276,6 +276,180 @@ function stopBed(fast) {
     } catch (e) { /* already stopped */ }
 }
 
+/* ---------- phase 2b synthesized sounds (2026-12-03) ---------- */
+function out(c, pan) {
+    const g = c.createGain();
+    if (pan && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); g.connect(p); p.connect(master); }
+    else g.connect(master);
+    return g;
+}
+function noiseBuf(c, sec) {
+    const n = Math.max(1, Math.floor(c.sampleRate * sec)), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    return b;
+}
+// A small echo (feedback delay) so synth sounds sit in a space, not in your head.
+function roomy(c, dest, time, fb) {
+    const dl = c.createDelay(1.5), g = c.createGain(), lp = c.createBiquadFilter();
+    dl.delayTime.value = time; g.gain.value = fb; lp.type = 'lowpass'; lp.frequency.value = 1800;
+    dl.connect(lp); lp.connect(g); g.connect(dl); g.connect(dest);
+    return dl;
+}
+function heartbeat(s) {
+    const c = audio(); if (!c) return false;
+    const beats = [6, 9, 14][s - 1], bpm = [56, 64, 78][s - 1], vol = [0.5, 0.75, 1][s - 1], t0 = c.currentTime + 0.05;
+    const dest = out(c, 0);
+    const thump = (t, f, v) => {
+        const o = c.createOscillator(), g = c.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.55, t + 0.16);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+        o.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.3);
+    };
+    for (let i = 0; i < beats; i++) { const t = t0 + i * 60 / bpm; const fade = i < 2 ? (i + 1) / 3 : 1; thump(t, 62, vol * fade); thump(t + 0.27, 52, vol * 0.65 * fade); }
+    return true;
+}
+// The low hum is a lasting sound like the stone bed: a stack of slow-beating low sines.
+const HUM_VOL = [0.25, 0.4, 0.6];
+function startHum(s) {
+    const c = audio(); if (!c) return false;
+    if (D.hum) { D.hum.gain.gain.linearRampToValueAtTime(HUM_VOL[clampS(s) - 1], c.currentTime + 2); D.hum.strength = clampS(s); return true; }
+    const g = c.createGain(); g.gain.value = 0; const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
+    lp.connect(g); g.connect(master);
+    const oscs = [];
+    [[55, 1], [55.35, 0.8], [82.4, 0.45], [110, 0.35], [110.6, 0.25], [164.8, 0.12]].forEach(([f, a]) => {
+        const o = c.createOscillator(), og = c.createGain(); o.type = 'sine'; o.frequency.value = f; og.gain.value = a * 0.35; o.connect(og); og.connect(lp); o.start(); oscs.push({ o, f });
+    });
+    D.hum = { g, oscs, strength: clampS(s), cents: 0, gain: g };
+    g.gain.linearRampToValueAtTime(HUM_VOL[clampS(s) - 1], c.currentTime + 3);
+    return true;
+}
+function stopHum(fast) {
+    if (!D.hum || !ctx) return;
+    const h = D.hum; D.hum = null; const t = ctx.currentTime, len = fast ? 0.3 : 3;
+    try { h.g.gain.cancelScheduledValues(t); h.g.gain.setValueAtTime(h.g.gain.value, t); h.g.gain.linearRampToValueAtTime(0, t + len); h.oscs.forEach(x => x.o.stop(t + len + 0.05)); } catch (e) { /* stopped */ }
+}
+// Key change: the hum pauses, then comes back very slightly off pitch (or back in tune, if it was off).
+async function humKeyChange(s) {
+    const c = audio(); if (!c) return false;
+    const temp = !D.hum; if (temp) { startHum(s); await wait(3500); }
+    const h = D.hum; if (!h) return false;
+    const t = c.currentTime, v = HUM_VOL[h.strength - 1];
+    h.g.gain.cancelScheduledValues(t); h.g.gain.setValueAtTime(h.g.gain.value, t); h.g.gain.linearRampToValueAtTime(0, t + 0.4);
+    h.cents = h.cents ? 0 : -[25, 40, 60][s - 1];
+    h.oscs.forEach(x => x.o.frequency.setValueAtTime(x.f * Math.pow(2, h.cents / 1200), t + 1.8));
+    h.g.gain.setValueAtTime(0, t + 2.0); h.g.gain.linearRampToValueAtTime(v, t + 4.0);
+    if (temp) { await wait(8000); stopHum(false); }
+    return true;
+}
+// Brahms' Lullaby (Op. 49 No. 4, 1868, public domain) on a music box that is going wrong.
+const LULLABY = [[64, .5], [64, .5], [67, 2], [64, .5], [64, .5], [67, 2], [64, .5], [67, .5], [72, 1], [71, 1.5], [69, .5], [69, 1], [67, 1],
+    [62, .5], [64, .5], [65, 1], [62, 1], [62, .5], [64, .5], [65, 2], [62, .5], [65, .5], [71, .5], [69, .5], [67, 1], [71, 1], [72, 2]];
+function lullaby(s) {
+    const c = audio(); if (!c) return false;
+    const notes = s === 1 ? LULLABY.slice(0, 13) : LULLABY, wrong = new Set();
+    for (let k = 0; k < [1, 2, 4][s - 1]; k++) wrong.add(3 + Math.floor(Math.random() * (notes.length - 3)));
+    const dest = out(c, (Math.random() - 0.5) * 0.6); dest.gain.value = [0.35, 0.5, 0.65][s - 1];
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; lp.connect(dest); lp.connect(roomy(c, dest, 0.23, 0.35));
+    const wow = c.createOscillator(), wowG = c.createGain(); wow.frequency.value = 0.7; wowG.gain.value = 0; wow.connect(wowG); wow.start();
+    let t = c.currentTime + 0.1, beat = 0.42;
+    const total = notes.reduce((a, n) => a + n[1], 0); let done = 0;
+    notes.forEach(([m, d], i) => {
+        const prog = done / total; done += d;
+        const midi = m + (wrong.has(i) ? -1 : 0) - (s === 3 ? 12 * 0 : 0);
+        const f = 440 * Math.pow(2, (midi - 69) / 12) * (1 - 0.03 * prog * (s === 3 ? 1 : 0.5)); // sags flat as it goes
+        [[1, 'triangle', 0.5], [2, 'sine', 0.18], [s === 3 ? 1.012 : 0, 'sine', 0.2]].forEach(([mult, type, a]) => {
+            if (!mult) return;
+            const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f * mult;
+            wowG.connect(o.detune);
+            g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + Math.min(1.6, d * beat * 2.2));
+            o.connect(g); g.connect(lp); o.start(t); o.stop(t + 1.7);
+        });
+        wowG.gain.setValueAtTime(4 + 30 * prog * s / 3, t); // wobble grows
+        t += d * beat; beat *= 1 + (0.012 * s / 3); // and it slows down
+    });
+    wow.stop(t + 2);
+    return true;
+}
+// Whisper: noise shaped through vowel formants in short syllables, with hissy consonants. No pitch.
+const VOWELS = [[800, 1200], [400, 2300], [300, 2700], [500, 900], [350, 800]];
+function whisper(s) {
+    const c = audio(); if (!c) return false;
+    const syl = [6, 10, 16][s - 1], side = Math.random() < 0.5 ? -0.75 : 0.75, dest = out(c, side);
+    dest.gain.value = [0.5, 0.7, 0.9][s - 1];
+    const echo = roomy(c, dest, 0.09, 0.2);
+    const nb = noiseBuf(c, 0.6); let t = c.currentTime + 0.1;
+    for (let i = 0; i < syl; i++) {
+        if (Math.random() < 0.45) { // a consonant: s / sh / t
+            const src = c.createBufferSource(), hp = c.createBiquadFilter(), g = c.createGain(); src.buffer = nb;
+            hp.type = 'bandpass'; hp.frequency.value = [6500, 3200, 4500][Math.floor(Math.random() * 3)]; hp.Q.value = 1.2;
+            const len = 0.05 + Math.random() * 0.12;
+            g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+            src.connect(hp); hp.connect(g); g.connect(dest); g.connect(echo); src.start(t, Math.random() * 0.3, len + 0.02); t += len * 0.8;
+        }
+        const [f1, f2] = VOWELS[Math.floor(Math.random() * VOWELS.length)], len = 0.1 + Math.random() * 0.2;
+        const src = c.createBufferSource(), b1 = c.createBiquadFilter(), b2 = c.createBiquadFilter(), g = c.createGain(); src.buffer = nb;
+        b1.type = 'bandpass'; b1.frequency.value = f1; b1.Q.value = 6; b2.type = 'bandpass'; b2.frequency.value = f2; b2.Q.value = 8;
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+        src.connect(b1); src.connect(b2); b1.connect(g); b2.connect(g); g.connect(dest); g.connect(echo);
+        src.start(t, Math.random() * 0.3, len + 0.02);
+        t += len + (Math.random() < 0.25 ? 0.18 + Math.random() * 0.3 : 0.02);
+    }
+    return true;
+}
+function groan(s) {
+    const c = audio(); if (!c) return false;
+    const dur = [3, 4.5, 6][s - 1], t = c.currentTime + 0.05, dest = out(c, (Math.random() - 0.5) * 0.8); dest.gain.value = [0.5, 0.75, 1][s - 1];
+    const o = c.createOscillator(), lp = c.createBiquadFilter(), g = c.createGain(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(42, t); o.frequency.linearRampToValueAtTime(31, t + dur);
+    lp.type = 'lowpass'; lp.Q.value = 12; lp.frequency.setValueAtTime(110, t); lp.frequency.linearRampToValueAtTime(320, t + dur * 0.4); lp.frequency.linearRampToValueAtTime(90, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.4, t + 0.6); g.gain.setValueAtTime(0.4, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp); lp.connect(g); g.connect(dest); g.connect(roomy(c, dest, 0.31, 0.4)); o.start(t); o.stop(t + dur + 0.1);
+    const n = c.createBufferSource(), nl = c.createBiquadFilter(), ng = c.createGain(); n.buffer = noiseBuf(c, dur); nl.type = 'lowpass'; nl.frequency.value = 90;
+    ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(0.5, t + 1); ng.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(nl); nl.connect(ng); ng.connect(dest); n.start(t);
+    return true;
+}
+function metal(s) {
+    const c = audio(); if (!c) return false;
+    const n = [3, 5, 8][s - 1], t0 = c.currentTime + 0.05;
+    for (let i = 0; i < n; i++) {
+        const t = t0 + Math.random() * [2, 3, 4.5][s - 1], f = 280 + Math.random() * 700, dest = out(c, Math.random() * 1.6 - 0.8), dec = 0.5 + Math.random() * 1.2;
+        dest.gain.value = 0.25 + Math.random() * 0.25;
+        [1, 2.76, 5.4, 8.93].forEach((r, k) => {
+            const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f * r;
+            g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3 / (k + 1), t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dec / (k * 0.6 + 1));
+            o.connect(g); g.connect(dest); o.start(t); o.stop(t + dec + 0.1);
+        });
+    }
+    return true;
+}
+function vent(s) {
+    const c = audio(); if (!c) return false;
+    const dur = [3, 4.5, 6.5][s - 1], t = c.currentTime + 0.05, dest = out(c, (Math.random() - 0.5)); dest.gain.value = [0.4, 0.6, 0.8][s - 1];
+    const n = c.createBufferSource(), bp = c.createBiquadFilter(), g = c.createGain(); n.buffer = noiseBuf(c, dur + 0.2);
+    bp.type = 'bandpass'; bp.Q.value = 0.9; bp.frequency.setValueAtTime(1100, t); bp.frequency.exponentialRampToValueAtTime(260, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.6, t + 0.5); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(bp); bp.connect(g); g.connect(dest); n.start(t);
+    return true;
+}
+// Answering knock: this browser remembers the player's last few clicks, and the wall knocks that rhythm back.
+D.clicks = D.clicks || [];
+document.addEventListener('pointerdown', () => { D.clicks.push(performance.now()); if (D.clicks.length > 8) D.clicks.shift(); }, { capture: true, passive: true });
+async function answerKnock(s) {
+    const c = audio(); const buf = await buffer('dread-knock'); if (!c || !buf) return false;
+    const now = performance.now(), recent = D.clicks.filter(t => now - t < 12000).slice(-5);
+    let gaps = [];
+    for (let i = 1; i < recent.length; i++) gaps.push(Math.max(120, Math.min(1800, recent[i] - recent[i - 1])));
+    if (!gaps.length) gaps = [1050, 220]; // nobody clicked lately: rap ... tap tap
+    if (s >= 2) gaps.push(220); // and one more than they made
+    D.lastAnswer = gaps.slice();
+    let t = c.currentTime + 1.0;
+    const one = (when, v) => { const src = c.createBufferSource(), g = c.createGain(); src.buffer = buf; g.gain.setValueAtTime(v, when); g.gain.setValueAtTime(v, when + 1.0); g.gain.linearRampToValueAtTime(0, when + 1.3); src.connect(g); g.connect(master); src.start(when, 0, 1.32); };
+    one(t, VOL[s - 1]);
+    gaps.forEach((ms, i) => { t += ms / 1000; one(t, VOL[s - 1] * (i === gaps.length - 1 && s >= 2 ? 0.7 : 0.85)); });
+    return true;
+}
+
 /* ---------- the effects ---------- */
 // motion: skipped on reduced (or swapped for reducedTo). notice: what a skipped player is told.
 const FX = {
@@ -498,6 +672,19 @@ const FX = {
             fakeLine({ sender_id: 'dread', __dreadName: name, __dreadStamp: '-00:0' + (1 + Math.floor(Math.random() * 9)), content: text, message_type: 'text' }, [7000, 10000, 15000][s - 1]);
             return true;
         } },
+    /* ---- phase 2b sounds (2026-12-03) ---- */
+    heartbeat: { label: 'HEARTBEAT', group: 'sound', notice: () => 'A slow heartbeat played.', run: async (s) => heartbeat(s) },
+    whisper: { label: 'WHISPER', group: 'sound', notice: () => 'A faint whisper played, too quiet to make out.', run: async (s) => whisper(s) },
+    lullaby: { label: 'LULLABY', group: 'sound', notice: () => 'A music box played a lullaby, slightly wrong.', run: async (s) => lullaby(s) },
+    answer_knock: { label: 'ANSWERING KNOCK', group: 'sound', notice: () => 'Something knocked back the rhythm of your last clicks.', run: async (s) => answerKnock(s) },
+    groan: { label: 'HULL GROAN', group: 'sound', notice: () => 'The hull groaned.', run: async (s) => groan(s) },
+    metal: { label: 'METAL SETTLING', group: 'sound', notice: () => 'Metal pinged and settled somewhere.', run: async (s) => metal(s) },
+    vent: { label: 'VENT EXHALE', group: 'sound', notice: () => 'Air sighed out of a vent.', run: async (s) => vent(s) },
+    music_cut: { label: 'MUSIC CUT', group: 'sound', notice: () => 'The music cut out dead.',
+        run: async (s) => { if (!(window.AudioEngine && window.AudioEngine.duckMusic)) return false; window.AudioEngine.duckMusic([5000, 10000, 20000][s - 1], 25); return true; } },
+    hum_key: { label: 'KEY CHANGE', group: 'hum', hidden: true, notice: () => 'The low hum stopped, then came back a little off key.', run: async (s) => humKeyChange(s) },
+    hum_on: { label: 'HUM ON', group: 'hum', hidden: true, notice: () => 'A low hum started.', run: async (s) => startHum(s) },
+    hum_off: { label: 'HUM OFF', group: 'hum', hidden: true, notice: () => null, run: async () => { stopHum(false); return true; } },
     bed_on: { label: 'STONE BED ON', group: 'bed', hidden: true, notice: () => 'A low, crumbling sound started.',
         run: async (s) => startBed(s) },
     bed_off: { label: 'STONE BED OFF', group: 'bed', hidden: true, notice: () => null,
@@ -554,15 +741,15 @@ async function run(p, preview) {
     let s = clampS(p.strength);
     const pref = preview ? 'full' : window.getDreadPref();
     const say = () => { const t = def.notice(p); if (t) notice(t); };
-    if (pref === 'off') { if (p.fx === 'bed_off') stopBed(true); else say(); return false; }
+    if (pref === 'off') { if (p.fx === 'bed_off') stopBed(true); else if (p.fx === 'hum_off') stopHum(true); else say(); return false; }
     let fx = p.fx, reduced = false;
     if (!preview && def.motion && !motionAllowed()) {
         if (def.reducedTo) { fx = def.reducedTo; reduced = true; }
         else { say(); return false; }
     }
     if (pref === 'reduced') { reduced = true; s = 1; }
-    const isSound = FX[fx].group === 'sound' || FX[fx].group === 'bed';
-    if (isSound && fx !== 'silence' && fx !== 'bed_off' && sfxMuted()) { say(); return false; }
+    const isSound = FX[fx].group === 'sound' || FX[fx].group === 'bed' || FX[fx].group === 'hum';
+    if (isSound && fx !== 'silence' && fx !== 'music_cut' && fx !== 'bed_off' && fx !== 'hum_off' && sfxMuted()) { say(); return false; }
     try { return await FX[fx].run(s, reduced, p); }
     catch (e) { console.warn('DREAD: effect failed', fx, e); return false; }
 }
@@ -583,10 +770,11 @@ window.dreadReceive = function (p) {
     if (list.length && !list.some(x => x.id === p.from && x.role === 'dm')) return;
     if (!targetsMe(p)) return;
     if (p.id) {
-        if (D.seen.has(p.id) && p.fx !== 'bed_on') return;
+        if (D.seen.has(p.id) && p.fx !== 'bed_on' && p.fx !== 'hum_on') return;
         D.seen.add(p.id);
     }
     if (p.fx === 'bed_on' && D.bed && D.bed.strength === clampS(p.strength)) return; // the DM's 30 s repeat
+    if (p.fx === 'hum_on' && D.hum && D.hum.strength === clampS(p.strength)) return;
     run(p, false);
 };
 
@@ -617,15 +805,99 @@ window.fireDread = function (fx, overrides) {
         D.bedSent = fx === 'bed_on' ? p : null;
         if (fx === 'bed_on' && !f.preview) D.bedTimer = setInterval(() => { if (D.bedSent && receiving()) send(D.bedSent); }, 30000);
     }
+    if (fx === 'hum_on' || fx === 'hum_off') {
+        clearInterval(D.humTimer); D.humTimer = null;
+        D.humSent = fx === 'hum_on' ? p : null;
+        if (fx === 'hum_on' && !f.preview) D.humTimer = setInterval(() => { if (D.humSent && receiving()) send(D.humSent); }, 30000);
+    }
     if (f.preview) { run(p, true); renderBox(); return p; }
     if (send(p)) {
         const to = p.who === 'all' ? 'everyone' : p.who === 'only' ? targetName(p.target) : `everyone except ${targetName(p.target)}`;
         notice(`${fx === 'combo' ? COMBOS[p.combo].label : FX[fx].label} → ${to}`);
         if (fx === 'bed_off') stopBed(false); // in case the DM was previewing it
+        if (fx === 'hum_off') stopHum(false);
     }
     renderBox();
     return p;
 };
+
+
+/* ---------- ambient mode (phase 2b, 2026-12-03): the DM's browser rolls small effects by itself ----------
+   DM decision: rolled in the DM's browser (not each player's), with a log so the DM knows what fired.
+   DRIFT 0-10 sets how often (0 = never; 1 = about every 6 minutes; 10 = about every 20 seconds) and how
+   strong (low DRIFT stays subtle). Palette: decay, wrong, or both. Only players who are online are picked;
+   roughly half the time just ONE of them gets it. Big effects (blackout, silence, combos, the lasting
+   sounds, anything that needs the DM's text) never fire by themselves. Stops when the DM's page closes
+   or reloads (DRIFT and palette are remembered on that device, ambient itself starts OFF). */
+const AMB_KEY = 'darkforest_dread_ambient';
+const POOL = { // fx: [palette, lowest DRIFT it can appear at]
+    dust: ['decay', 1], dim_edges: ['decay', 1], stale_text: ['decay', 1], clock_slip: ['decay', 2], aging: ['decay', 3], fade: ['decay', 4],
+    groan: ['decay', 1], metal: ['decay', 1], vent: ['decay', 2], hum_key: ['decay', 6],
+    knock: ['wrong', 2], whisper: ['wrong', 3], heartbeat: ['wrong', 3], answer_knock: ['wrong', 4], almost_english: ['wrong', 2], corrupt: ['wrong', 3],
+    two_clocks: ['wrong', 3], ghost_cursor: ['wrong', 4], echo: ['wrong', 4], deja_vu: ['wrong', 4], knock_moving: ['wrong', 5], lullaby: ['wrong', 6],
+    tear: ['wrong', 6], shudder: ['wrong', 5], mirror: ['wrong', 8]
+};
+D.amb = D.amb || (function () { let saved = {}; try { saved = JSON.parse(localStorage.getItem(AMB_KEY) || '{}') || {}; } catch (e) { saved = {}; } return { on: false, drift: Number.isFinite(saved.drift) ? saved.drift : 3, palette: saved.palette || 'both', timer: null, log: [] }; })();
+function ambSave() { try { localStorage.setItem(AMB_KEY, JSON.stringify({ drift: D.amb.drift, palette: D.amb.palette })); } catch (e) { /* not remembered */ } }
+function ambMeanMs(drift) { return drift <= 0 ? Infinity : 360000 * Math.pow(0.7, drift - 1); }
+function ambStrength(drift) { const r = Math.random(); if (drift <= 3) return 1; if (drift <= 7) return r < 0.75 ? 1 : 2; return r < 0.25 ? 1 : r < 0.8 ? 2 : 3; }
+function onlinePlayers() {
+    const online = (typeof onlineUsersMap !== 'undefined' && onlineUsersMap) ? onlineUsersMap : {};
+    return profiles().filter(p => p.role !== 'dm' && online[p.id]);
+}
+function ambientPick() {
+    const a = D.amb, keys = Object.keys(POOL).filter(k => (a.palette === 'both' || POOL[k][0] === a.palette) && a.drift >= POOL[k][1]);
+    const recent = a.log.slice(0, 2).map(l => l.fx);
+    const fresh = keys.filter(k => !recent.includes(k));
+    const from = fresh.length ? fresh : keys;
+    return from.length ? from[Math.floor(Math.random() * from.length)] : null;
+}
+D.ambientTick = function () {
+    const a = D.amb;
+    if (!a.on || !panelOn() || a.drift <= 0) return null;
+    const players = onlinePlayers(), fx = ambientPick();
+    let entry;
+    if (!players.length || !fx) entry = { at: Date.now(), fx: fx || '-', to: 'nobody online', sent: false };
+    else {
+        const one = Math.random() < 0.5 || players.length === 1;
+        const target = one ? players[Math.floor(Math.random() * players.length)] : null;
+        const p = { v: 1, id: Math.random().toString(36).slice(2) + Date.now().toString(36), fx, strength: ambStrength(a.drift), who: one ? 'only' : 'all', target: target ? target.id : null, from: myId(), params: null, ambient: true };
+        const ok = send(p);
+        entry = { at: Date.now(), fx, s: p.strength, to: one ? (target.username || 'Commander') : 'everyone', sent: ok };
+    }
+    a.log.unshift(entry); a.log = a.log.slice(0, 10);
+    renderBox();
+    return entry;
+};
+function ambientSchedule() {
+    const a = D.amb; clearTimeout(a.timer); a.timer = null;
+    if (!a.on || a.drift <= 0) return;
+    const ms = ambMeanMs(a.drift) * (0.5 + Math.random());
+    a.next = Date.now() + ms;
+    a.timer = setTimeout(() => { D.ambientTick(); ambientSchedule(); }, ms);
+}
+function ambientStop() { if (D.amb) { D.amb.on = false; clearTimeout(D.amb.timer); D.amb.timer = null; } }
+window.setDreadAmbient = function (on) { if (!isDm()) return; D.amb.on = !!on; if (on) ambientSchedule(); else ambientStop(); renderBox(); };
+window.setDreadDrift = function (v) { const n = Math.max(0, Math.min(10, Math.round(Number(v) || 0))); D.amb.drift = n; ambSave(); if (D.amb.on) ambientSchedule(); renderBox(); };
+window.setDreadPalette = function (v) { if (!['decay', 'wrong', 'both'].includes(v)) return; D.amb.palette = v; ambSave(); renderBox(); };
+function ambientHtml() {
+    const a = D.amb, mean = ambMeanMs(a.drift);
+    const every = !isFinite(mean) ? 'never' : mean >= 60000 ? `about every ${Math.round(mean / 60000)} min` : `about every ${Math.round(mean / 1000)} s`;
+    const t = (ms) => new Date(ms).toTimeString().slice(0, 5);
+    const log = a.log.map(l => `<div class="tl-row" style="font-size:9px;"><span class="tl-time">${t(l.at)}</span><span style="flex:1; min-width:0; overflow-wrap:anywhere; color:${l.sent ? '#d4c5a9' : '#6b826a'};">${esc(FX[l.fx] ? FX[l.fx].label : l.fx)}${l.s ? ' · ' + STRENGTHS[l.s - 1] : ''} → ${esc(l.to)}</span></div>`).join('');
+    return `
+        <div class="tl-hint" style="margin-top:8px;">AMBIENT: small effects fire by themselves (from this browser)</div>
+        <div style="display:flex; gap:4px; align-items:center; margin-bottom:4px;">
+            <button type="button" id="dread-amb-toggle" class="layer-edit" style="margin:0; padding:6px 8px; font-size:10px; flex:1;${a.on ? ' border-color:#ff6b6b; color:#ff6b6b;' : ''}" onclick="window.setDreadAmbient(${a.on ? 'false' : 'true'})">${a.on ? '● AMBIENT ON' : 'AMBIENT OFF'}</button>
+            <label for="dread-drift" style="font-size:10px; color:#6b826a;">DRIFT</label>
+            <input type="number" id="dread-drift" min="0" max="10" step="1" value="${a.drift}" style="width:48px; margin:0; font-size:10px;" onchange="window.setDreadDrift(this.value)">
+            <select id="dread-palette" aria-label="Palette" style="width:auto; margin:0; font-size:10px;" onchange="window.setDreadPalette(this.value)">
+                ${['both', 'decay', 'wrong'].map(v => `<option value="${v}"${a.palette === v ? ' selected' : ''}>${v}</option>`).join('')}
+            </select>
+        </div>
+        <div class="tl-hint">DRIFT ${a.drift}: ${every}${a.drift <= 3 ? ', subtle only' : a.drift <= 7 ? ', mostly subtle' : ', up to loud'}.</div>
+        ${log ? `<div class="tl-list" style="max-height:110px; overflow-y:auto;">${log}</div>` : ''}`;
+}
 
 function renderButton() {
     const b = document.getElementById('dread-btn');
@@ -640,7 +912,7 @@ function renderBox() {
     const online = (typeof onlineUsersMap !== 'undefined' && onlineUsersMap) ? onlineUsersMap : {};
     const btn = (fx) => `<button type="button" class="layer-edit" style="margin:0; padding:6px 4px; font-size:10px;" onclick="window.fireDread('${fx}')">${esc(FX[fx].label)}</button>`;
     const group = (g, title) => `<div class="tl-hint" style="margin-top:6px;">${title}</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:4px;">${Object.keys(FX).filter(k => FX[k].group === g && !FX[k].hidden).map(btn).join('')}</div>`;
-    const bedOn = !!D.bedSent || !!D.bed;
+    const bedOn = !!D.bedSent || !!D.bed, humOn = !!D.humSent || !!D.hum;
     box.innerHTML = `
         <div class="dt-head"><span>👁 DREAD</span><button type="button" class="dt-x" aria-label="Close" onclick="window.closeDreadBox()">✕</button></div>
         <div style="display:flex; gap:4px; margin-bottom:4px;">
@@ -669,6 +941,13 @@ function renderBox() {
             <button type="button" class="layer-edit" style="margin:0; padding:6px 4px; font-size:10px;${bedOn ? ' border-color:#ff6b6b; color:#ff6b6b;' : ''}" onclick="window.fireDread('bed_on')">${bedOn ? '● RUNNING (resend)' : 'START'}</button>
             <button type="button" class="layer-edit" style="margin:0; padding:6px 4px; font-size:10px;" onclick="window.fireDread('bed_off')">STOP</button>
         </div>
+        <div class="tl-hint" style="margin-top:6px;">BACKGROUND: low hum (loops until stopped; KEY CHANGE knocks it off pitch and back)</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px;">
+            <button type="button" class="layer-edit" style="margin:0; padding:6px 4px; font-size:10px;${humOn ? ' border-color:#ff6b6b; color:#ff6b6b;' : ''}" onclick="window.fireDread('hum_on')">${humOn ? '● RUNNING' : 'START'}</button>
+            <button type="button" class="layer-edit" style="margin:0; padding:6px 4px; font-size:10px;" onclick="window.fireDread('hum_key')">KEY CHANGE</button>
+            <button type="button" class="layer-edit" style="margin:0; padding:6px 4px; font-size:10px;" onclick="window.fireDread('hum_off')">STOP</button>
+        </div>
+        ${ambientHtml()}
         <div class="tl-hint" style="margin:8px 0 0;">Players can turn these down or off in 🔊 AUDIO. They get a short notice for anything skipped.</div>`;
     const set = (id, val) => { const el = document.getElementById(id); if (el && val !== undefined && val !== null) el.value = val; };
     set('dread-who', keep.who); set('dread-strength', String(keep.strength)); set('dread-target', keep.target || '');
@@ -701,7 +980,8 @@ function syncPrefUi() {
 
 function sync() {
     try { renderButton(); syncPrefUi(); } catch (e) { console.warn('DREAD: render failed', e); }
-    if (!receiving()) { stopBed(true); clearInterval(D.bedTimer); D.bedTimer = null; D.bedSent = null; }
+    if (!receiving()) { stopBed(true); stopHum(true); clearInterval(D.bedTimer); clearInterval(D.humTimer); D.bedTimer = D.humTimer = null; D.bedSent = D.humSent = null; }
+    if (!panelOn()) ambientStop();
 }
 document.addEventListener('darkforest:features-changed', sync);
 document.addEventListener('DOMContentLoaded', sync);
