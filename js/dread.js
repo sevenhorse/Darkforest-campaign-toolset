@@ -344,30 +344,37 @@ async function humKeyChange(s) {
 // Brahms' Lullaby (Op. 49 No. 4, 1868, public domain) on a music box that is going wrong.
 const LULLABY = [[64, .5], [64, .5], [67, 2], [64, .5], [64, .5], [67, 2], [64, .5], [67, .5], [72, 1], [71, 1.5], [69, .5], [69, 1], [67, 1],
     [62, .5], [64, .5], [65, 1], [62, 1], [62, .5], [64, .5], [65, 2], [62, .5], [65, .5], [71, .5], [69, .5], [67, 1], [71, 1], [72, 2]];
+// Slowed and extended 2026-12-03 (DM): about half speed; subtle plays the tune once, noticeable twice
+// (the second time more wrong), loud twice and then starts a third time and stops mid-phrase.
 function lullaby(s) {
     const c = audio(); if (!c) return false;
-    const notes = s === 1 ? LULLABY.slice(0, 13) : LULLABY, wrong = new Set();
-    for (let k = 0; k < [1, 2, 4][s - 1]; k++) wrong.add(3 + Math.floor(Math.random() * (notes.length - 3)));
+    const passes = [1, 2, 2][s - 1];
+    let seq = [];
+    for (let k = 0; k < passes; k++) seq = seq.concat(LULLABY.map(n => [n[0], n[1], k]));
+    if (s === 3) seq = seq.concat(LULLABY.slice(0, 8).map(n => [n[0], n[1], 2]));
+    const wrong = new Set();
+    seq.forEach((n, i) => { if (i > 2 && Math.random() < [0.05, 0.08, 0.12][s - 1] * (1 + n[2])) wrong.add(i); });
     const dest = out(c, (Math.random() - 0.5) * 0.6); dest.gain.value = [0.35, 0.5, 0.65][s - 1];
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; lp.connect(dest); lp.connect(roomy(c, dest, 0.23, 0.35));
-    const wow = c.createOscillator(), wowG = c.createGain(); wow.frequency.value = 0.7; wowG.gain.value = 0; wow.connect(wowG); wow.start();
-    let t = c.currentTime + 0.1, beat = 0.42;
-    const total = notes.reduce((a, n) => a + n[1], 0); let done = 0;
-    notes.forEach(([m, d], i) => {
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400; lp.connect(dest); lp.connect(roomy(c, dest, 0.31, 0.42));
+    const wow = c.createOscillator(), wowG = c.createGain(); wow.frequency.value = 0.45; wowG.gain.value = 0; wow.connect(wowG); wow.start();
+    let t = c.currentTime + 0.1, beat = 0.78;
+    const total = seq.reduce((a, n) => a + n[1], 0); let done = 0;
+    seq.forEach(([m, d, pass], i) => {
         const prog = done / total; done += d;
-        const midi = m + (wrong.has(i) ? -1 : 0) - (s === 3 ? 12 * 0 : 0);
-        const f = 440 * Math.pow(2, (midi - 69) / 12) * (1 - 0.03 * prog * (s === 3 ? 1 : 0.5)); // sags flat as it goes
-        [[1, 'triangle', 0.5], [2, 'sine', 0.18], [s === 3 ? 1.012 : 0, 'sine', 0.2]].forEach(([mult, type, a]) => {
+        const midi = m + (wrong.has(i) ? (Math.random() < 0.7 ? -1 : 1) : 0);
+        const f = 440 * Math.pow(2, (midi - 69) / 12) * (1 - 0.035 * prog * (s === 1 ? 0.5 : 1)); // sags flat as it goes
+        const ring = Math.min(3.2, d * beat * 2.6);
+        [[1, 'triangle', 0.5], [2, 'sine', 0.16], [s === 3 && pass > 0 ? 1.012 : 0, 'sine', 0.2]].forEach(([mult, type, a]) => {
             if (!mult) return;
             const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f * mult;
             wowG.connect(o.detune);
-            g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + Math.min(1.6, d * beat * 2.2));
-            o.connect(g); g.connect(lp); o.start(t); o.stop(t + 1.7);
+            g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + ring);
+            o.connect(g); g.connect(lp); o.start(t); o.stop(t + ring + 0.1);
         });
-        wowG.gain.setValueAtTime(4 + 30 * prog * s / 3, t); // wobble grows
-        t += d * beat; beat *= 1 + (0.012 * s / 3); // and it slows down
+        wowG.gain.setValueAtTime(4 + 34 * prog * s / 3, t); // wobble grows
+        t += d * beat; beat *= 1 + (0.008 * s / 3); // and it keeps slowing down
     });
-    wow.stop(t + 2);
+    wow.stop(t + 3.5);
     return true;
 }
 // Whisper: noise shaped through vowel formants in short syllables, with hissy consonants. No pitch.
@@ -409,17 +416,31 @@ function groan(s) {
     n.connect(nl); nl.connect(ng); ng.connect(dest); n.start(t);
     return true;
 }
+// Reworked 2026-12-03 (DM: the pings sounded like an instrument again). No pitched tones now: dull
+// thermal ticks plus stick-slip creaks (irregular clicks through a resonant band), like stressed hull plates.
 function metal(s) {
     const c = audio(); if (!c) return false;
-    const n = [3, 5, 8][s - 1], t0 = c.currentTime + 0.05;
-    for (let i = 0; i < n; i++) {
-        const t = t0 + Math.random() * [2, 3, 4.5][s - 1], f = 280 + Math.random() * 700, dest = out(c, Math.random() * 1.6 - 0.8), dec = 0.5 + Math.random() * 1.2;
-        dest.gain.value = 0.25 + Math.random() * 0.25;
-        [1, 2.76, 5.4, 8.93].forEach((r, k) => {
-            const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f * r;
-            g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3 / (k + 1), t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dec / (k * 0.6 + 1));
-            o.connect(g); g.connect(dest); o.start(t); o.stop(t + dec + 0.1);
-        });
+    const sr = c.sampleRate, t0 = c.currentTime + 0.05, span = [2.5, 3.5, 5][s - 1];
+    for (let i = 0; i < [4, 7, 11][s - 1]; i++) { // ticks
+        const t = t0 + Math.random() * span, len = Math.floor(sr * 0.04), b = c.createBuffer(1, len, sr), d = b.getChannelData(0);
+        for (let k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * Math.exp(-k / (sr * 0.004));
+        const src = c.createBufferSource(), bp = c.createBiquadFilter(), dest = out(c, Math.random() * 1.6 - 0.8);
+        src.buffer = b; bp.type = 'bandpass'; bp.frequency.value = 900 + Math.random() * 1800; bp.Q.value = 3; dest.gain.value = 0.3 + Math.random() * 0.4;
+        src.connect(bp); bp.connect(dest); src.start(t);
+    }
+    for (let i = 0; i < [1, 2, 3][s - 1]; i++) { // creaks
+        const dur = 0.5 + Math.random() * 1.2, len = Math.floor(sr * dur), b = c.createBuffer(1, len, sr), d = b.getChannelData(0);
+        let k = 0, rate = 25 + Math.random() * 30;
+        while (k < len) {
+            const p = k / len, env = Math.sin(Math.PI * p);
+            d[k] = (0.6 + Math.random() * 0.4) * env; if (k + 1 < len) d[k + 1] = -0.5 * env;
+            rate = Math.max(12, Math.min(110, rate + (Math.random() - 0.5) * 14)); // the slip speed wanders
+            k += Math.max(2, Math.floor(sr / rate * (0.7 + Math.random() * 0.6)));
+        }
+        const src = c.createBufferSource(), b1 = c.createBiquadFilter(), b2 = c.createBiquadFilter(), dest = out(c, Math.random() * 1.4 - 0.7);
+        src.buffer = b; b1.type = 'bandpass'; b1.frequency.value = 500 + Math.random() * 700; b1.Q.value = 9; b2.type = 'bandpass'; b2.frequency.value = b1.frequency.value * (1.9 + Math.random() * 0.5); b2.Q.value = 7;
+        dest.gain.value = 0.9; src.connect(b1); src.connect(b2); b1.connect(dest); b2.connect(dest); b1.connect(roomy(c, dest, 0.27, 0.3));
+        src.start(t0 + Math.random() * span * 0.7);
     }
     return true;
 }
