@@ -357,13 +357,13 @@ function lullaby(s) {
     const dest = out(c, (Math.random() - 0.5) * 0.6); dest.gain.value = [0.35, 0.5, 0.65][s - 1];
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400; lp.connect(dest); lp.connect(roomy(c, dest, 0.31, 0.42));
     const wow = c.createOscillator(), wowG = c.createGain(); wow.frequency.value = 0.45; wowG.gain.value = 0; wow.connect(wowG); wow.start();
-    let t = c.currentTime + 0.1, beat = 0.78;
+    let t = c.currentTime + 0.1, beat = 1.56; // halved again 2026-12-03 (DM)
     const total = seq.reduce((a, n) => a + n[1], 0); let done = 0;
     seq.forEach(([m, d, pass], i) => {
         const prog = done / total; done += d;
         const midi = m + (wrong.has(i) ? (Math.random() < 0.7 ? -1 : 1) : 0);
         const f = 440 * Math.pow(2, (midi - 69) / 12) * (1 - 0.035 * prog * (s === 1 ? 0.5 : 1)); // sags flat as it goes
-        const ring = Math.min(3.2, d * beat * 2.6);
+        const ring = Math.min(5, d * beat * 2.2);
         [[1, 'triangle', 0.5], [2, 'sine', 0.16], [s === 3 && pass > 0 ? 1.012 : 0, 'sine', 0.2]].forEach(([mult, type, a]) => {
             if (!mult) return;
             const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f * mult;
@@ -374,7 +374,7 @@ function lullaby(s) {
         wowG.gain.setValueAtTime(4 + 34 * prog * s / 3, t); // wobble grows
         t += d * beat; beat *= 1 + (0.008 * s / 3); // and it keeps slowing down
     });
-    wow.stop(t + 3.5);
+    wow.stop(t + 5.5);
     return true;
 }
 // Whisper: noise shaped through vowel formants in short syllables, with hissy consonants. No pitch.
