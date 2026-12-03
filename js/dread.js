@@ -96,19 +96,32 @@ function applyFilters() {
     const parts = Object.values(D.filters).filter(Boolean);
     document.documentElement.style.filter = parts.length ? parts.join(' ') : '';
 }
-function tearSvg() {
+/* Screen tear (made more aggressive 2026-12-03, DM: "cyberpunk aggressive"): several bands slide
+   sideways at once, each its own way, over a red/cyan channel split. Safety rule kept: the band
+   layout changes at most ~2 times a second and everything in between is a smooth slide, so it
+   glitches hard without strobing. */
+const TEAR = [ // per strength: bands, layouts ("slices"), max slide px, colour split px, duration ms
+    { bands: 2, slices: 1, amp: 24, split: 3, ms: 700 },
+    { bands: 4, slices: 2, amp: 48, split: 6, ms: 1000 },
+    { bands: 7, slices: 3, amp: 90, split: 12, ms: 1500 }
+];
+function tearSvg(n) {
     let svg = document.getElementById('dread-svg');
-    if (svg) return svg;
-    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.id = 'dread-svg';
-    svg.setAttribute('width', '0'); svg.setAttribute('height', '0');
-    svg.style.cssText = 'position:absolute; width:0; height:0; overflow:hidden;';
-    svg.innerHTML = '<filter id="dread-tear" filterUnits="userSpaceOnUse" x="0" y="0" width="100000" height="100000" color-interpolation-filters="sRGB">'
-        + '<feOffset in="SourceGraphic" dx="0" dy="0" result="shift"/>'
-        + '<feFlood flood-color="#000" flood-opacity="1" x="0" y="0" width="100000" height="0" result="band"/>'
-        + '<feComposite in="shift" in2="band" operator="in" result="bandShift"/>'
-        + '<feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="bandShift"/></feMerge></filter>';
-    document.body.appendChild(svg);
+    if (!svg) {
+        svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.id = 'dread-svg';
+        svg.setAttribute('width', '0'); svg.setAttribute('height', '0');
+        svg.style.cssText = 'position:absolute; width:0; height:0; overflow:hidden;';
+        document.body.appendChild(svg);
+    }
+    const BIG = 'x="0" y="0" width="100000" height="100000"';
+    let f = `<filter id="dread-tear" filterUnits="userSpaceOnUse" ${BIG} color-interpolation-filters="sRGB">`;
+    for (let i = 0; i < n; i++) f += `<feOffset in="SourceGraphic" dx="0" dy="0" result="o${i}" data-band="${i}"/><feFlood flood-color="#000" flood-opacity="1" x="0" y="0" width="100000" height="0" result="f${i}" data-band="${i}"/><feComposite in="o${i}" in2="f${i}" operator="in" result="b${i}"/>`;
+    f += `<feMerge result="torn"><feMergeNode in="SourceGraphic"/>${Array.from({ length: n }, (_, i) => `<feMergeNode in="b${i}"/>`).join('')}</feMerge>`;
+    f += '<feColorMatrix in="torn" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/><feOffset in="r" dx="0" dy="0" result="rs" data-split="r"/>'
+       + '<feColorMatrix in="torn" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" result="gb"/><feOffset in="gb" dx="0" dy="0" result="gbs" data-split="gb"/>'
+       + '<feComposite in="rs" in2="gbs" operator="arithmetic" k1="0" k2="1" k3="1" k4="0"/></filter>';
+    svg.innerHTML = f;
     return svg;
 }
 
@@ -207,13 +220,26 @@ const FX = {
         } },
     tear: { label: 'SCREEN TEAR', group: 'screen', motion: true, notice: () => 'The screen glitched for everyone else.',
         run: async (s) => {
-            const svg = tearSvg(); const off = svg.querySelector('feOffset'), band = svg.querySelector('feFlood');
-            const H = window.innerHeight, h = Math.round(H * (0.05 + Math.random() * 0.08)), y = Math.round(Math.random() * (H - h));
-            band.setAttribute('y', String(y)); band.setAttribute('height', String(h));
-            const amp = [10, 22, 40][s - 1] * (Math.random() < 0.5 ? -1 : 1);
+            const T = TEAR[s - 1], svg = tearSvg(T.bands);
+            const offs = Array.from(svg.querySelectorAll('feOffset[data-band]')), floods = Array.from(svg.querySelectorAll('feFlood[data-band]'));
+            const sr = svg.querySelector('feOffset[data-split="r"]'), sg = svg.querySelector('feOffset[data-split="gb"]');
+            const H = window.innerHeight;
+            const layout = () => floods.map((fl) => {
+                const h = Math.round(H * (0.015 + Math.random() * (s === 3 ? 0.11 : 0.07))), y = Math.round(Math.random() * (H - h));
+                fl.setAttribute('y', String(y)); fl.setAttribute('height', String(h));
+                return { amp: T.amp * (0.35 + Math.random() * 0.65) * (Math.random() < 0.5 ? -1 : 1), speed: 0.6 + Math.random() * 1.4, phase: Math.random() * Math.PI };
+            });
+            let bands = layout(), slice = 0;
             D.filters.tear = 'url(#dread-tear)'; applyFilters();
-            await tween(700, p => { off.setAttribute('dx', String(Math.round(amp * Math.sin(Math.PI * p)))); });
-            delete D.filters.tear; applyFilters(); off.setAttribute('dx', '0');
+            await tween(T.ms, p => {
+                const k = Math.min(T.slices - 1, Math.floor(p * T.slices));
+                if (k !== slice) { slice = k; bands = layout(); }
+                const env = Math.sin(Math.PI * p); // swells in and out: no hard start or stop
+                bands.forEach((b, i) => offs[i].setAttribute('dx', String(Math.round(b.amp * env * Math.sin(b.phase + p * Math.PI * 2 * b.speed)))));
+                const sp = Math.max(0, Math.round(T.split * env * 10) / 10);
+                sr.setAttribute('dx', String(sp)); sg.setAttribute('dx', String(-sp));
+            });
+            delete D.filters.tear; applyFilters();
             return true;
         } },
     pressure: { label: 'PRESSURE', group: 'screen', notice: () => 'The edges of the screen closed in, then let go.',
