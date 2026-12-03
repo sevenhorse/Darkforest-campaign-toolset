@@ -1604,15 +1604,18 @@ window.unclassifiedBadgeHtml = function(v) {
    (default 33.33 = 1 in 3) for the player side, pd_miss_enemy_pct (default
    50) for everyone else; see window.pdShotMisses (js/battle-automation.js). */
 const PD_MISS_DEFAULTS = { player: 33.33, enemy: 50 };
+const ARMOR_OVERWHELM_DEFAULT = 100; // see resolveShipDamage: hits above this overwhelm a reactive/ablative charge
 window.combatBalanceConfig = function() {
     const pctOr = (x, d) => { const n = Number(x); return Number.isFinite(n) && n >= 0 ? Math.min(n, 100) : d; };
     try {
         const row = window.appSettingsCache && window.appSettingsCache.combat_balance_config;
         const v = row && row.value ? JSON.parse(row.value) : {};
         const pct = Number(v.damage_bonus_pct);
+        const over = Number(v.armor_overwhelm_at);
         return { damage_bonus_pct: Number.isFinite(pct) && pct >= 0 ? pct : 100,
-            pd_miss_player_pct: pctOr(v.pd_miss_player_pct, PD_MISS_DEFAULTS.player), pd_miss_enemy_pct: pctOr(v.pd_miss_enemy_pct, PD_MISS_DEFAULTS.enemy) };
-    } catch (e) { return { damage_bonus_pct: 100, pd_miss_player_pct: PD_MISS_DEFAULTS.player, pd_miss_enemy_pct: PD_MISS_DEFAULTS.enemy }; }
+            pd_miss_player_pct: pctOr(v.pd_miss_player_pct, PD_MISS_DEFAULTS.player), pd_miss_enemy_pct: pctOr(v.pd_miss_enemy_pct, PD_MISS_DEFAULTS.enemy),
+            armor_overwhelm_at: v.armor_overwhelm_at !== undefined && v.armor_overwhelm_at !== null && Number.isFinite(over) && over >= 0 ? over : ARMOR_OVERWHELM_DEFAULT };
+    } catch (e) { return { damage_bonus_pct: 100, pd_miss_player_pct: PD_MISS_DEFAULTS.player, pd_miss_enemy_pct: PD_MISS_DEFAULTS.enemy, armor_overwhelm_at: ARMOR_OVERWHELM_DEFAULT }; }
 };
 window.hiddenDamageBonus = function(numDice, faces) {
     const n = parseInt(numDice, 10) || 0, f = parseInt(faces, 10) || 0;
@@ -2121,7 +2124,10 @@ window.toggleVesselOwner = async function(vesselId, profileId, checked) {
    Single source of truth for every damage-type dropdown, tooltip, and the
    combat cascade resolution in rollShipWeapon(). Defense layer order is:
    Shields -> Reactive Armor -> Ablative Armor -> Hardened Armor -> Hull.
-   blockedBy: array of layers that fully negate the hit (consumes a charge
+   blockedBy: array of layers that negate the hit (consumes a charge; since
+   2026-12-03 only up to combat_balance_config.armor_overwhelm_at, above that
+   half gets through - see resolveShipDamage)
+   (original note: consumes a charge
    at whichever of those layers the damage reaches first). Empty array means
    nothing blocks it outright.
    bypassesLayers: skips straight past those layers as if they weren't there.
@@ -2300,11 +2306,25 @@ window.resolveShipDamage = function(targetShip, dmgType, totalDamage, opts) {
         const bypassesAblative = info.bypassesLayers.includes('ablative');
         const bypassesHardened = info.bypassesLayers.includes('hardened');
 
-        if (!bypassesReactive && info.blockedBy.includes('reactive') && r > 0) {
-            r -= 1; log += `[REACTIVE ARMOR] charge expended — ${dmgType} damage negated! `; remainingDmg = 0;
-        } else if (!bypassesAblative && info.blockedBy.includes('ablative') && a > 0) {
-            a -= 1; log += `[ABLATIVE ARMOR] charge expended — ${dmgType} damage negated! `; remainingDmg = 0;
-        } else {
+        // DM rule 2026-12-03: a charge negates a hit only up to armor_overwhelm_at damage
+        // (combat_balance_config, default 100; 0 = never overwhelmed). A bigger hit still
+        // spends the charge, but half of it (rounded up) carries on to Hardened armor / Hull.
+        const overAt = window.combatBalanceConfig().armor_overwhelm_at;
+        const chargeLayer = (!bypassesReactive && info.blockedBy.includes('reactive') && r > 0) ? 'reactive'
+            : (!bypassesAblative && info.blockedBy.includes('ablative') && a > 0) ? 'ablative' : null;
+        let negated = false;
+        if (chargeLayer) {
+            if (chargeLayer === 'reactive') r -= 1; else a -= 1;
+            const label = chargeLayer === 'reactive' ? 'REACTIVE ARMOR' : 'ABLATIVE ARMOR';
+            if (overAt > 0 && remainingDmg > overAt) {
+                const through = Math.ceil(remainingDmg / 2);
+                log += `[${label}] OVERWHELMED — charge expended, ${remainingDmg - through} stopped, ${through} gets through! `;
+                remainingDmg = through;
+            } else {
+                log += `[${label}] charge expended — ${dmgType} damage negated! `; remainingDmg = 0; negated = true;
+            }
+        }
+        if (!negated) {
             if (bypassesHardened) {
                 if (hd > 0) log += `[${dmgType.toUpperCase()}] bypasses ${hdLabel} entirely! `;
             } else if (hd > 0) {
