@@ -163,16 +163,27 @@ function pickPanel() {
 const GLITCH = '#%&@$*!?/\\|<>[]{}=+~^';
 function corruptWord(w) { return w.replace(/[A-Za-z0-9]/g, (c) => (Math.random() < 0.55 ? GLITCH[Math.floor(Math.random() * GLITCH.length)] : c)); }
 const LOOKALIKE = { A: 'AEO', E: 'EAI', I: 'IEY', O: 'OUA', U: 'UOV', B: 'BDP', C: 'CGO', D: 'DBO', G: 'GCQ', H: 'HN', K: 'KX', L: 'LI', M: 'MNW', N: 'NMH', P: 'PRB', R: 'RPK', S: 'SZ', T: 'TF', V: 'VUY', W: 'WMV', Y: 'YV' };
-function almostWord(w) {
+// loud = true (strength 3, DM 2026-12-03): breaks what keeps scrambled words readable - about two
+// thirds of the inner letters change, the first or last letter can change too, and the length shifts.
+function lookalike(c) {
+    const up = c.toUpperCase(), opts = (LOOKALIKE[up] || '').replace(up, '');
+    if (!opts) return c;
+    const n = opts[Math.floor(Math.random() * opts.length)];
+    return c === up ? n : n.toLowerCase();
+}
+function almostWord(w, loud) {
     // Keeps the first and last letters and the length; swaps a couple of inner letters for look-alikes.
-    if (w.length < 3) return w;
+    if (w.length < 3) return loud && w.length === 2 && /[A-Za-z]/.test(w[1]) ? w[0] + lookalike(w[1]) : w;
     const a = w.split(''), idx = []; for (let i = 1; i < a.length - 1; i++) if (/[A-Za-z]/.test(a[i])) idx.push(i);
-    const swaps = Math.max(1, Math.round(idx.length / 3));
-    for (let k = 0; k < swaps && idx.length; k++) {
-        const i = idx.splice(Math.floor(Math.random() * idx.length), 1)[0], up = a[i].toUpperCase(), opts = (LOOKALIKE[up] || up).replace(up, '');
-        if (opts) { const c = opts[Math.floor(Math.random() * opts.length)]; a[i] = a[i] === up ? c : c.toLowerCase(); }
-    }
+    const swaps = loud ? Math.max(1, Math.round(idx.length * 2 / 3)) : Math.max(1, Math.round(idx.length / 3));
+    for (let k = 0; k < swaps && idx.length; k++) { const i = idx.splice(Math.floor(Math.random() * idx.length), 1)[0]; a[i] = lookalike(a[i]); }
     if (idx.length > 1 && Math.random() < 0.5) { const i = idx[0], j = idx[1]; const t = a[i]; a[i] = a[j]; a[j] = t; }
+    if (loud) {
+        const edge = Math.random() < 0.5 ? 0 : a.length - 1;
+        if (/[A-Za-z]/.test(a[edge])) a[edge] = lookalike(a[edge]);
+        if (a.length > 4 && Math.random() < 0.5) a.splice(1 + Math.floor(Math.random() * (a.length - 2)), 1); // drop one
+        else { const i = 1 + Math.floor(Math.random() * (a.length - 1)), c = a[i - 1]; let x = /[A-Za-z]/.test(c) ? lookalike(c) : c; if (w !== w.toUpperCase()) x = x.toLowerCase(); a.splice(i, 0, x); } // or double one, slightly wrong
+    }
     return a.join('');
 }
 async function swapText(s, fn) {
@@ -460,7 +471,7 @@ const FX = {
     corrupt: { label: 'CORRUPT TEXT', group: 'text', notice: () => 'Some of the text on screen turned to garbage for a moment.',
         run: async (s) => swapText(s, corruptWord) },
     almost_english: { label: 'ALMOST ENGLISH', group: 'text', notice: () => 'For a moment the labels were almost words. Not quite.',
-        run: async (s) => swapText(s, almostWord) },
+        run: async (s) => swapText(s, (w) => almostWord(w, s === 3)) },
     stale_text: { label: 'STALE LINE', group: 'comms', notice: () => 'One chat line greyed and aged, then came back.',
         run: async (s) => {
             const feeds = ['comms-chat-feed', 'bm-comms-chat-feed'].map(i => document.getElementById(i)).filter(f => f && f.offsetParent !== null);
