@@ -616,6 +616,16 @@ window.AudioEngine = (function() {
         notifyOn: notifyOn,
         setNotifyOn: function(kind, on) { setNotifyOn(kind, on); },
 
+        // DREAD 'silence' (js/dread.js): fade the music out, hold, fade back.
+        // Never touches the saved mute/volume; a real mute or volume change
+        // during the hold wins (applyLiveVolume cancels the fades).
+        duckMusic: function(ms) {
+            const els = [ambientAudio, battleAudio].filter(el => el && !el.paused);
+            els.forEach(el => fadeTo(el, 0, 300));
+            clearTimeout(this._duckTimer);
+            this._duckTimer = setTimeout(() => { [ambientAudio, battleAudio].forEach(el => { if (el && !el.paused) fadeTo(el, effectiveVolume(), 3000); }); }, Math.max(0, Number(ms) || 0));
+        },
+
         // --- Music beds ---
         startAmbient: startAmbient,
         stopAmbient: stopAmbient,

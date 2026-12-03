@@ -2325,7 +2325,7 @@ window.renderChatFeed = function() {
             foldRun.count++;
             if (!foldRun.open) return;
         } else closeFoldRun();
-        const sender = allProfiles.find(p => p.id === log.sender_id); const senderName = window.escapeHtml(sender ? (sender.username || 'Commander') : 'Unknown');
+        const sender = allProfiles.find(p => p.id === log.sender_id); const senderName = window.escapeHtml(log.__dreadName ? log.__dreadName : (sender ? (sender.username || 'Commander') : 'Unknown')); // __dreadName: a DREAD wrong-chat line (js/dread.js), local only
         const isDM = !!log.recipient_id; let headerColor = isDM ? '#c778dd' : '#00e5a3'; let prefix = isDM ? '🔒 [PRIVATE]' : '🌐';
         if (log.message_type === 'system') { headerColor = '#6b826a'; prefix = '⚙️'; }
         if (log.message_type === 'roll') { headerColor = log.recipient_id ? '#c778dd' : '#ff6b6b'; prefix = log.recipient_id ? '🎲🔒 [PRIVATE ROLL]' : '🎲 [ROLL]'; }

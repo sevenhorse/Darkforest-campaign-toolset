@@ -1060,6 +1060,15 @@
                         <label style="display: flex; align-items: center; gap: 6px; font-size: 10px; color: #6b826a; cursor: pointer;">
                             <input type="checkbox" id="snd-alert-toggle" checked onchange="window.AudioEngine.setNotifyOn('alert', this.checked)" style="margin: 0; width: auto;"> Alerts
                         </label>
+                        <!-- DREAD effects, per device (js/dread.js): shown while the DM's dread_fx switch is not off -->
+                        <div id="dread-pref-wrap" style="display: none; margin-top: 10px; padding-top: 8px; border-top: 1px dashed #3c4e36;">
+                            <label for="dread-pref" style="font-size: 9px; color: #6b826a; display: block; margin-bottom: 2px;">Horror effects</label>
+                            <select id="dread-pref" onchange="window.setDreadPref(this.value)" style="width: 100%; margin: 0; font-size: 10px;">
+                                <option value="full">Full</option>
+                                <option value="reduced">Reduced (no motion, quieter)</option>
+                                <option value="off">Off (just tell me)</option>
+                            </select>
+                        </div>
                         <button onclick="window.AudioEngine.skipTrack()" style="width: 100%; margin-top: 8px; padding: 4px 8px; background: #040605; border-color: #3c4e36; color: #6b826a; font-size: 9px;">⏭ SKIP TRACK</button>
                     </div>
                 </div>
@@ -1076,6 +1085,8 @@
                 <button id="dm-scratchpad-toggle-btn" onclick="window.toggleDmScratchpad()" style="width: auto; margin: 0; padding: 4px 10px; background: #040605; border-color: #ff3333; color: #ff6b6b; font-size: 10px; display:none;">SCRATCHPAD</button>
                 <!-- DM only: drop a timestamped landmark for session write-ups (js/session-timeline.js) -->
                 <button id="session-mark-btn" onclick="window.openTimelineBox(this)" title="Mark this moment for the session write-up" style="width: auto; margin: 0; padding: 4px 10px; background: #040605; border-color: #ffaa00; color: #ffaa00; font-size: 10px; display:none;">📍 MARK</button>
+                <!-- DM only, switch dread_fx: atmosphere effects for the table (js/dread.js) -->
+                <button id="dread-btn" onclick="window.openDreadBox(this)" title="Atmosphere effects" style="width: auto; margin: 0; padding: 4px 10px; background: #040605; border-color: #ff3333; color: #ff6b6b; font-size: 10px; display:none;">👁 DREAD</button>
                 <!-- Heat gauge (js/heat-gauge.js, switch heat_gauge): shown by the script when the switch is on -->
                 <button id="heat-chip" onclick="window.openHeatBox(this)" title="Heat" style="width: auto; margin: 0; padding: 4px 10px; background: #040605; border-color: #00e5a3; color: #00e5a3; font-size: 10px; white-space: nowrap; display:none;">HEAT 0</button>
                 <!-- Player tutorial (2026-09-24): replays the guided tour, js/tutorial.js -->
@@ -1658,9 +1669,9 @@
     </div>
 
     <!-- MAIN JAVASCRIPT LINKS -->
-    <script src="js/db.js?v=4.16"></script>
-    <script src="js/audio.js?v=3.22"></script>
-    <script src="js/ui.js?v=3.64"></script>
+    <script src="js/db.js?v=4.17"></script>
+    <script src="js/audio.js?v=3.23"></script>
+    <script src="js/ui.js?v=3.65"></script>
     <script src="js/dice-tray.js?v=1.0"></script>
     <script src="js/session-timeline.js?v=1.0"></script>
     <script src="js/combat.js?v=3.96"></script>
@@ -1694,7 +1705,7 @@
     <script src="js/terminal-tabs.js?v=1.1"></script>
     <script src="js/designers-v2.js?v=1.3"></script>
     <script src="js/fleet-v2.js?v=1.3"></script>
-    <script src="js/galaxy-chrome.js?v=1.3"></script>
+    <script src="js/galaxy-chrome.js?v=1.4"></script>
     <script src="js/crew-v2.js?v=1.4"></script>
     <script src="js/personal-log.js?v=1.1"></script>
     <script src="js/polish-v2.js?v=1.1"></script>
@@ -1703,6 +1714,7 @@
     <script src="js/terrain-rules.js?v=1.2"></script>
     <script src="js/fleets-panel.js?v=1.0"></script>
     <script src="js/heat-gauge.js?v=1.0"></script>
+    <script src="js/dread.js?v=1.0"></script>
     <script src="js/initiative-pop.js?v=1.0"></script>
     <script src="js/deck-plans.js?v=1.8"></script>
     <script src="js/battle-mobile.js?v=1.4"></script>

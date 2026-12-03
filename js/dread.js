@@ -1,0 +1,434 @@
+/* ==========================================================================
+   js/dread.js - DREAD: atmosphere effects the DM can fire at the table
+   (roadmap item 6, phase 1, switch 'dread_fx', 2026-12-03)
+   ==========================================================================
+   The DM opens the 👁 DREAD panel (next to 📍 MARK), picks who (everyone /
+   one player / everyone except one), a strength (subtle / noticeable /
+   loud) and fires an effect. PREVIEW ON MY SCREEN plays it for the DM only.
+
+   Transport: a broadcast on the presence channel (event 'dread', the same
+   path tactical pings use). Nothing is stored and nothing replays for
+   someone who loads the page later. The stone bed is the one lasting
+   effect, so the DM's browser repeats "bed on" every 30 s while it runs,
+   and late arrivals pick it up. Same trust model as the rest of the app: a
+   player in devtools could send a fake trigger. Receivers ignore triggers
+   whose sender is not a DM account in the loaded profiles.
+
+   Switch 'dread_fx': the panel shows when the switch is on for the DM.
+   Players RECEIVE effects whenever the switch is anything but 'off', so
+   the DM can leave it on 'dm' (players never see the panel) and still use it.
+
+   Safety (DM rules, roadmap item 6):
+   - Nothing flashes. Changes are single fades or smooth slides.
+   - The overlay never takes clicks (pointer-events: none) and effects are
+     short.
+   - Each device picks Full / Reduced / Off in the 🔊 AUDIO menu. Reduced
+     skips the motion effects and plays the rest at the lowest strength.
+     Off skips everything. A skipped effect shows a short notice saying
+     what happened instead. A system set to "reduce motion" starts on the
+     reduced handling for motion effects until the player picks Full.
+   Sound files: audio/dread-knock.mp3, audio/dread-stone-bed.mp3 (generated
+   for this app, see the architecture doc). Everything else is code. */
+(function () {
+'use strict';
+const D = window.__dread = window.__dread || { seen: new Set(), buffers: {}, bed: null, bedTimer: null, filters: {}, n: 0 };
+const AUDIO_V = '1';
+const PREF_KEY = 'darkforest_dread_pref';
+const STRENGTHS = ['subtle', 'noticeable', 'loud'];
+const isDm = () => typeof currentUserRole !== 'undefined' && currentUserRole === 'dm';
+const myId = () => (typeof currentUserId !== 'undefined' ? currentUserId : null);
+const row = () => (window.appSettingsCache || {}).dread_fx;
+const panelOn = () => isDm() && typeof window.isFeatureOn === 'function' && window.isFeatureOn('dread_fx');
+const receiving = () => { const r = row(); return !!r && !!r.mode && r.mode !== 'off'; };
+const esc = (v) => window.escapeHtml(v == null ? '' : String(v));
+const profiles = () => (typeof allProfiles !== 'undefined' && Array.isArray(allProfiles) ? allProfiles : []);
+const clampS = (s) => Math.max(1, Math.min(3, Math.round(Number(s) || 2)));
+
+/* ---------- per-device preference ---------- */
+function systemReducedMotion() { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
+function storedPref() { try { const v = localStorage.getItem(PREF_KEY); return v === 'full' || v === 'reduced' || v === 'off' ? v : null; } catch (e) { return null; } }
+window.getDreadPref = () => storedPref() || 'full';
+window.setDreadPref = function (v) {
+    if (!['full', 'reduced', 'off'].includes(v)) return;
+    try { localStorage.setItem(PREF_KEY, v); } catch (e) { /* storage blocked: the setting just is not remembered */ }
+    if (v === 'off') stopBed(true);
+    else if (D.bed) setBedVolume(D.bed.strength);
+    syncPrefUi();
+};
+// Motion effects on this device: full, or handled as reduced.
+function motionAllowed() { const p = storedPref(); if (p) return p === 'full'; return !systemReducedMotion(); }
+
+/* ---------- notices ---------- */
+function notice(text) {
+    if (typeof window.showToast === 'function') window.showToast('👁 ' + text);
+}
+
+/* ---------- overlay layer ---------- */
+function layer() {
+    let el = document.getElementById('dread-layer');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'dread-layer';
+        el.setAttribute('aria-hidden', 'true');
+        el.style.cssText = 'position:fixed; inset:0; pointer-events:none; z-index:19000; overflow:hidden;';
+        document.body.appendChild(el);
+    }
+    return el;
+}
+function piece(css) { const d = document.createElement('div'); d.style.cssText = 'position:absolute; inset:0; pointer-events:none; ' + css; layer().appendChild(d); return d; }
+// Smooth value over time (requestAnimationFrame): f(progress 0..1). Resolves when done.
+function tween(ms, f) {
+    return new Promise((resolve) => {
+        const t0 = performance.now();
+        const step = (now) => {
+            const p = Math.min(1, (now - t0) / ms);
+            try { f(p); } catch (e) { /* a removed element: just finish */ }
+            if (p < 1) requestAnimationFrame(step); else resolve();
+        };
+        requestAnimationFrame(step);
+    });
+}
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+const ease = (p) => 0.5 - 0.5 * Math.cos(Math.PI * p);
+
+// Filters on the whole page (sepia fade, screen tear) are combined here, so two at once do not undo each other.
+function applyFilters() {
+    const parts = Object.values(D.filters).filter(Boolean);
+    document.documentElement.style.filter = parts.length ? parts.join(' ') : '';
+}
+function tearSvg() {
+    let svg = document.getElementById('dread-svg');
+    if (svg) return svg;
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.id = 'dread-svg';
+    svg.setAttribute('width', '0'); svg.setAttribute('height', '0');
+    svg.style.cssText = 'position:absolute; width:0; height:0; overflow:hidden;';
+    svg.innerHTML = '<filter id="dread-tear" filterUnits="userSpaceOnUse" x="0" y="0" width="100000" height="100000" color-interpolation-filters="sRGB">'
+        + '<feOffset in="SourceGraphic" dx="0" dy="0" result="shift"/>'
+        + '<feFlood flood-color="#000" flood-opacity="1" x="0" y="0" width="100000" height="0" result="band"/>'
+        + '<feComposite in="shift" in2="band" operator="in" result="bandShift"/>'
+        + '<feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="bandShift"/></feMerge></filter>';
+    document.body.appendChild(svg);
+    return svg;
+}
+
+/* ---------- sound ---------- */
+let ctx = null, master = null;
+function audio() {
+    if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        ctx = new AC(); master = ctx.createGain(); master.connect(ctx.destination);
+    }
+    if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { /* needs a click first */ } }
+    const AE = window.AudioEngine;
+    master.gain.value = AE && AE.isSfxMuted && AE.isSfxMuted() ? 0 : (AE && AE.getSfxVolume ? AE.getSfxVolume() : 1);
+    return ctx;
+}
+function sfxMuted() { const AE = window.AudioEngine; return !!(AE && AE.isSfxMuted && AE.isSfxMuted()) || !!(AE && AE.getSfxVolume && AE.getSfxVolume() === 0); }
+async function buffer(name) {
+    if (D.buffers[name]) return D.buffers[name];
+    const c = audio(); if (!c) return null;
+    D.buffers[name] = (async () => {
+        const res = await fetch(`audio/${name}.mp3?v=${AUDIO_V}`);
+        if (!res.ok) throw new Error('could not load ' + name);
+        const data = await res.arrayBuffer();
+        return await new Promise((ok, bad) => c.decodeAudioData(data, ok, bad));
+    })().catch(e => { console.warn('DREAD: sound not available', name, e); D.buffers[name] = null; return null; });
+    return D.buffers[name];
+}
+const VOL = [0.35, 0.65, 1.0];
+async function playKnock(strength, moving) {
+    const c = audio(); const buf = await buffer('dread-knock'); if (!c || !buf) return false;
+    const src = c.createBufferSource(); src.buffer = buf;
+    const g = c.createGain(); g.gain.value = VOL[strength - 1];
+    let node = g;
+    if (moving && c.createStereoPanner) {
+        const pan = c.createStereoPanner(); const t = c.currentTime;
+        pan.pan.setValueAtTime(-0.9, t); pan.pan.linearRampToValueAtTime(0.9, t + buf.duration * 0.85);
+        g.gain.setValueAtTime(VOL[strength - 1], t); g.gain.linearRampToValueAtTime(VOL[strength - 1] * 0.45, t + buf.duration);
+        g.connect(pan); node = pan;
+    }
+    src.connect(g); node.connect(master); src.start();
+    return true;
+}
+const BED_VOL = [0.22, 0.38, 0.6];
+function setBedVolume(strength) {
+    if (!D.bed || !ctx) return;
+    const v = BED_VOL[clampS(strength) - 1] * (window.getDreadPref() === 'reduced' ? 0.5 : 1);
+    D.bed.strength = clampS(strength);
+    D.bed.gain.gain.cancelScheduledValues(ctx.currentTime);
+    D.bed.gain.gain.setValueAtTime(D.bed.gain.gain.value, ctx.currentTime);
+    D.bed.gain.gain.linearRampToValueAtTime(v, ctx.currentTime + 2);
+}
+async function startBed(strength) {
+    if (D.bed) { setBedVolume(strength); return true; }
+    const c = audio(); const buf = await buffer('dread-stone-bed'); if (!c || !buf || D.bed) return !!D.bed;
+    const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+    // mp3 adds a few ms of silence at each end: loop just inside them
+    src.loopStart = 0.06; src.loopEnd = Math.max(0.1, buf.duration - 0.06);
+    const g = c.createGain(); g.gain.value = 0;
+    src.connect(g); g.connect(master); src.start(0, 0.06);
+    D.bed = { src, gain: g, strength: clampS(strength) };
+    setBedVolume(strength);
+    return true;
+}
+function stopBed(fast) {
+    if (!D.bed) return;
+    const b = D.bed; D.bed = null;
+    try {
+        const t = ctx.currentTime, len = fast ? 0.3 : 3;
+        b.gain.gain.cancelScheduledValues(t); b.gain.gain.setValueAtTime(b.gain.gain.value, t); b.gain.gain.linearRampToValueAtTime(0, t + len);
+        b.src.stop(t + len + 0.05);
+    } catch (e) { /* already stopped */ }
+}
+
+/* ---------- the effects ---------- */
+// motion: skipped on reduced (or swapped for reducedTo). notice: what a skipped player is told.
+const FX = {
+    knock: { label: 'KNOCK', group: 'sound', notice: () => 'Something knocked.',
+        run: async (s) => playKnock(s, false) },
+    knock_moving: { label: 'MOVING KNOCK', group: 'sound', motion: true, reducedTo: 'knock', notice: () => 'Something knocked, moving through the wall.',
+        run: async (s) => playKnock(s, true) },
+    silence: { label: 'SILENCE', group: 'sound', notice: () => 'All sound cut out for a moment.',
+        run: async (s) => {
+            const ms = [4000, 8000, 15000][s - 1];
+            if (window.AudioEngine && window.AudioEngine.duckMusic) window.AudioEngine.duckMusic(ms);
+            if (ctx && master) { const t = ctx.currentTime, v = master.gain.value; master.gain.cancelScheduledValues(t); master.gain.setValueAtTime(v, t); master.gain.linearRampToValueAtTime(0, t + 0.3); master.gain.setValueAtTime(0, t + ms / 1000); master.gain.linearRampToValueAtTime(v, t + ms / 1000 + 3); }
+            return true;
+        } },
+    blackout: { label: 'BLACKOUT', group: 'screen', notice: () => 'The screen went black for a moment.',
+        run: async (s, reduced) => {
+            const d = piece('background:#000; opacity:0;'); const top = reduced ? 0.6 : 1;
+            await tween(160, p => { d.style.opacity = String(top * p); });
+            await wait([500, 900, 1500][s - 1]);
+            await tween(450, p => { d.style.opacity = String(top * (1 - p)); });
+            d.remove(); return true;
+        } },
+    tear: { label: 'SCREEN TEAR', group: 'screen', motion: true, notice: () => 'The screen glitched for everyone else.',
+        run: async (s) => {
+            const svg = tearSvg(); const off = svg.querySelector('feOffset'), band = svg.querySelector('feFlood');
+            const H = window.innerHeight, h = Math.round(H * (0.05 + Math.random() * 0.08)), y = Math.round(Math.random() * (H - h));
+            band.setAttribute('y', String(y)); band.setAttribute('height', String(h));
+            const amp = [10, 22, 40][s - 1] * (Math.random() < 0.5 ? -1 : 1);
+            D.filters.tear = 'url(#dread-tear)'; applyFilters();
+            await tween(700, p => { off.setAttribute('dx', String(Math.round(amp * Math.sin(Math.PI * p)))); });
+            delete D.filters.tear; applyFilters(); off.setAttribute('dx', '0');
+            return true;
+        } },
+    pressure: { label: 'PRESSURE', group: 'screen', notice: () => 'The edges of the screen closed in, then let go.',
+        run: async (s, reduced) => {
+            const a = (reduced ? 0.45 : [0.55, 0.75, 0.9][s - 1]);
+            const d = piece('opacity:1;');
+            const paint = (r) => { d.style.background = `radial-gradient(ellipse at center, rgba(0,0,0,0) ${r}%, rgba(0,0,0,${a}) 100%)`; };
+            paint(90);
+            await tween(2600, p => paint(90 - 55 * ease(p)));
+            await wait(800);
+            await tween(2200, p => paint(35 + 55 * ease(p)));
+            d.remove(); return true;
+        } },
+    fade: { label: 'SEPIA FADE', group: 'screen', notice: () => 'The colour drained out of the screen for a moment.',
+        run: async (s, reduced) => {
+            const k = reduced ? 0.5 : [0.55, 0.8, 1][s - 1];
+            const set = (p) => { D.filters.fade = `sepia(${(0.9 * k * p).toFixed(3)}) saturate(${(1 - 0.5 * k * p).toFixed(3)}) brightness(${(1 - 0.18 * k * p).toFixed(3)})`; applyFilters(); };
+            await tween(2000, p => set(ease(p)));
+            await wait([1500, 2500, 4000][s - 1]);
+            await tween(2000, p => set(1 - ease(p)));
+            delete D.filters.fade; applyFilters(); return true;
+        } },
+    wrong_chat: { label: 'WRONG CHAT', group: 'comms', notice: (p) => `A message from "${(p.params && p.params.name) || 'UNKNOWN'}" appeared, then vanished.`,
+        run: async (s, reduced, p) => {
+            const name = String((p.params && p.params.name) || 'UNKNOWN').slice(0, 40);
+            const text = String((p.params && p.params.text) || '...').slice(0, 300);
+            fakeLine({ sender_id: 'dread', __dreadName: name, content: text, message_type: 'text' }, [6000, 9000, 14000][s - 1]);
+            return true;
+        } },
+    deja_vu: { label: 'DÉJÀ VU', group: 'comms', notice: () => 'The last message arrived a second time.',
+        run: async (s) => {
+            const src = (typeof chatLogsList !== 'undefined' ? chatLogsList : []).filter(l => l && !l.__dread && l.message_type !== 'system').slice(-1)[0];
+            if (!src) return false;
+            fakeLine(Object.assign({}, src), [6000, 10000, 15000][s - 1]);
+            return true;
+        } },
+    bed_on: { label: 'STONE BED ON', group: 'bed', hidden: true, notice: () => 'A low, crumbling sound started.',
+        run: async (s) => startBed(s) },
+    bed_off: { label: 'STONE BED OFF', group: 'bed', hidden: true, notice: () => null,
+        run: async () => { stopBed(false); return true; } }
+};
+D.FX = FX;
+
+// A chat line that exists only in this browser for a while: never written to the database.
+function fakeLine(base, ms) {
+    if (typeof chatLogsList === 'undefined') return;
+    const id = 'dread-' + (++D.n);
+    const line = Object.assign(base, { id, __dread: true, recipient_id: null, created_at: new Date().toISOString() });
+    chatLogsList.push(line);
+    if (typeof window.renderChatFeed === 'function') window.renderChatFeed();
+    if (window.AudioEngine && window.AudioEngine.notify) window.AudioEngine.notify('chat');
+    const feeds = ['comms-chat-feed', 'bm-comms-chat-feed'].map(i => document.getElementById(i)).filter(Boolean);
+    const seen = feeds.some(f => f.offsetParent !== null) && window.activeCommsTab === 'general';
+    if (!seen && typeof window.showToast === 'function') {
+        const who = line.__dreadName || ((profiles().find(p => p.id === line.sender_id) || {}).username) || 'Unknown';
+        const plain = String(line.content || '').replace(/<[^>]*>/g, '').replace(/&(lt|gt|quot|#39|amp);/g, (m, k) => ({ lt: '<', gt: '>', quot: '"', '#39': "'", amp: '&' }[k]));
+        window.showToast(`📡 ${who}: ${plain}`.slice(0, 200));
+    }
+    setTimeout(() => {
+        if (typeof chatLogsList === 'undefined') return;
+        const i = chatLogsList.findIndex(l => l && l.id === id);
+        if (i >= 0) { chatLogsList.splice(i, 1); if (typeof window.renderChatFeed === 'function') window.renderChatFeed(); }
+    }, ms);
+}
+
+/* Run one effect on THIS screen. preview = the DM's own check (ignores this device's preference). */
+async function run(p, preview) {
+    const def = FX[p.fx]; if (!def) return false;
+    let s = clampS(p.strength);
+    const pref = preview ? 'full' : window.getDreadPref();
+    const say = () => { const t = def.notice(p); if (t) notice(t); };
+    if (pref === 'off') { if (p.fx === 'bed_off') stopBed(true); else say(); return false; }
+    let fx = p.fx, reduced = false;
+    if (!preview && def.motion && !motionAllowed()) {
+        if (def.reducedTo) { fx = def.reducedTo; reduced = true; }
+        else { say(); return false; }
+    }
+    if (pref === 'reduced') { reduced = true; s = 1; }
+    const isSound = FX[fx].group === 'sound' || FX[fx].group === 'bed';
+    if (isSound && fx !== 'silence' && fx !== 'bed_off' && sfxMuted()) { say(); return false; }
+    try { return await FX[fx].run(s, reduced, p); }
+    catch (e) { console.warn('DREAD: effect failed', fx, e); return false; }
+}
+D.run = run;
+
+function targetsMe(p) {
+    const me = myId();
+    if (p.who === 'only') return !!me && p.target === me;
+    if (p.who === 'except') return !!me && p.target !== me;
+    return true;
+}
+// Called from js/db.js (presence channel, broadcast event 'dread').
+window.dreadReceive = function (p) {
+    if (!p || typeof p !== 'object' || !FX[p.fx]) return;
+    if (p.from && p.from === myId()) return;
+    if (!receiving()) return;
+    const list = profiles();
+    if (list.length && !list.some(x => x.id === p.from && x.role === 'dm')) return;
+    if (!targetsMe(p)) return;
+    if (p.id) {
+        if (D.seen.has(p.id) && p.fx !== 'bed_on') return;
+        D.seen.add(p.id);
+    }
+    if (p.fx === 'bed_on' && D.bed && D.bed.strength === clampS(p.strength)) return; // the DM's 30 s repeat
+    run(p, false);
+};
+
+/* ---------- DM side ---------- */
+function send(p) {
+    if (typeof realtimeChannel === 'undefined' || !realtimeChannel || typeof realtimeChannel.httpSend !== 'function') { notice('Not connected: the effect was not sent.'); return false; }
+    try { realtimeChannel.httpSend('dread', p); return true; }
+    catch (e) { console.warn('DREAD: send failed', e); notice('Could not send the effect.'); return false; }
+}
+function formState() {
+    const v = (id) => (document.getElementById(id) || {}).value;
+    return {
+        who: v('dread-who') || 'all', target: v('dread-target') || null,
+        strength: clampS(v('dread-strength')), preview: !!(document.getElementById('dread-preview') || {}).checked,
+        name: (v('dread-chat-name') || '').trim(), text: (v('dread-chat-text') || '').trim()
+    };
+}
+function targetName(id) { const p = profiles().find(x => x.id === id); return p ? (p.username || 'Commander') : 'that player'; }
+window.fireDread = function (fx, overrides) {
+    if (!isDm() || !FX[fx]) return null;
+    const f = Object.assign(formState(), overrides || {});
+    if ((f.who === 'only' || f.who === 'except') && !f.target) { notice('Pick a player first.'); return null; }
+    const p = { v: 1, id: Math.random().toString(36).slice(2) + Date.now().toString(36), fx, strength: f.strength, who: f.who, target: f.who === 'all' ? null : f.target, from: myId(), params: fx === 'wrong_chat' ? { name: f.name || 'UNKNOWN', text: f.text || '...' } : null };
+    if (fx === 'bed_on' || fx === 'bed_off') {
+        clearInterval(D.bedTimer); D.bedTimer = null;
+        D.bedSent = fx === 'bed_on' ? p : null;
+        if (fx === 'bed_on' && !f.preview) D.bedTimer = setInterval(() => { if (D.bedSent && receiving()) send(D.bedSent); }, 30000);
+    }
+    if (f.preview) { run(p, true); renderBox(); return p; }
+    if (send(p)) {
+        const to = p.who === 'all' ? 'everyone' : p.who === 'only' ? targetName(p.target) : `everyone except ${targetName(p.target)}`;
+        notice(`${FX[fx].label} → ${to}`);
+        if (fx === 'bed_off') stopBed(false); // in case the DM was previewing it
+    }
+    renderBox();
+    return p;
+};
+
+function renderButton() {
+    const b = document.getElementById('dread-btn');
+    if (b) b.style.display = panelOn() ? 'inline-block' : 'none';
+    if (!panelOn()) window.closeDreadBox();
+}
+function renderBox() {
+    const box = document.getElementById('dread-box');
+    if (!box || box.style.display !== 'block') return;
+    const keep = formState();
+    const players = profiles().filter(p => p.role !== 'dm');
+    const online = (typeof onlineUsersMap !== 'undefined' && onlineUsersMap) ? onlineUsersMap : {};
+    const btn = (fx) => `<button type="button" class="layer-edit" style="margin:0; padding:6px 4px; font-size:10px;" onclick="window.fireDread('${fx}')">${esc(FX[fx].label)}</button>`;
+    const group = (g, title) => `<div class="tl-hint" style="margin-top:6px;">${title}</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:4px;">${Object.keys(FX).filter(k => FX[k].group === g && !FX[k].hidden).map(btn).join('')}</div>`;
+    const bedOn = !!D.bedSent || !!D.bed;
+    box.innerHTML = `
+        <div class="dt-head"><span>👁 DREAD</span><button type="button" class="dt-x" aria-label="Close" onclick="window.closeDreadBox()">✕</button></div>
+        <div style="display:flex; gap:4px; margin-bottom:4px;">
+            <select id="dread-who" aria-label="Who gets it" style="flex:1; margin:0; font-size:10px;" onchange="window.renderDreadBox()">
+                <option value="all">Everyone</option><option value="only">Only…</option><option value="except">Everyone except…</option>
+            </select>
+            <select id="dread-strength" aria-label="Strength" style="flex:1; margin:0; font-size:10px;">
+                ${STRENGTHS.map((t, i) => `<option value="${i + 1}">${t}</option>`).join('')}
+            </select>
+        </div>
+        <select id="dread-target" aria-label="Which player" style="width:100%; margin:0 0 4px; font-size:10px; display:${keep.who === 'all' ? 'none' : 'block'};">
+            <option value="">Pick a player…</option>
+            ${players.map(p => `<option value="${esc(p.id)}">${esc(p.username || 'Commander')}${online[p.id] ? ' ●' : ''}</option>`).join('')}
+        </select>
+        <label style="display:flex; align-items:center; gap:6px; font-size:10px; color:#ffaa00; cursor:pointer; margin:2px 0 4px;"><input type="checkbox" id="dread-preview" style="width:auto; margin:0;"> PREVIEW on my screen only</label>
+        ${group('sound', 'SOUND')}
+        ${group('screen', 'SCREEN')}
+        ${group('comms', 'COMMS (only in their browser, never saved)')}
+        <input type="text" id="dread-chat-name" maxlength="40" placeholder="Wrong chat: sender name (UNKNOWN)" style="width:100%; box-sizing:border-box; margin:4px 0 2px; font-size:10px;">
+        <input type="text" id="dread-chat-text" maxlength="300" placeholder="Wrong chat: the message" style="width:100%; box-sizing:border-box; margin:0 0 4px; font-size:10px;">
+        <div class="tl-hint" style="margin-top:6px;">BACKGROUND: crumbling stone (loops until stopped)</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px;">
+            <button type="button" class="layer-edit" style="margin:0; padding:6px 4px; font-size:10px;${bedOn ? ' border-color:#ff6b6b; color:#ff6b6b;' : ''}" onclick="window.fireDread('bed_on')">${bedOn ? '● RUNNING (resend)' : 'START'}</button>
+            <button type="button" class="layer-edit" style="margin:0; padding:6px 4px; font-size:10px;" onclick="window.fireDread('bed_off')">STOP</button>
+        </div>
+        <div class="tl-hint" style="margin:8px 0 0;">Players can turn these down or off in 🔊 AUDIO. They get a short notice for anything skipped.</div>`;
+    const set = (id, val) => { const el = document.getElementById(id); if (el && val !== undefined && val !== null) el.value = val; };
+    set('dread-who', keep.who); set('dread-strength', String(keep.strength)); set('dread-target', keep.target || '');
+    set('dread-chat-name', keep.name); set('dread-chat-text', keep.text);
+    const pv = document.getElementById('dread-preview'); if (pv) pv.checked = keep.preview;
+    const tg = document.getElementById('dread-target'); if (tg) tg.style.display = (document.getElementById('dread-who') || {}).value === 'all' ? 'none' : 'block';
+}
+window.renderDreadBox = renderBox;
+window.openDreadBox = function (btn) {
+    if (!panelOn()) return;
+    let box = document.getElementById('dread-box');
+    if (!box) { box = document.createElement('div'); box.id = 'dread-box'; box.className = 'dt-pop'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Dread effects'); box.style.borderColor = '#ff3333'; document.body.appendChild(box); }
+    if (box.style.display === 'block') { window.closeDreadBox(); return; }
+    box.style.display = 'block';
+    renderBox();
+    buffer('dread-knock'); buffer('dread-stone-bed');
+    const r = btn && btn.getBoundingClientRect ? btn.getBoundingClientRect() : { left: 20, bottom: 40, right: 320 };
+    box.style.top = Math.max(8, Math.min(window.innerHeight - box.offsetHeight - 8, r.bottom + 6)) + 'px';
+    box.style.left = Math.max(8, Math.min(window.innerWidth - box.offsetWidth - 8, r.right - box.offsetWidth)) + 'px';
+};
+window.closeDreadBox = function () { const box = document.getElementById('dread-box'); if (box) box.style.display = 'none'; };
+
+/* ---------- the player's setting in the AUDIO menu ---------- */
+function syncPrefUi() {
+    const wrap = document.getElementById('dread-pref-wrap');
+    if (wrap) wrap.style.display = receiving() ? 'block' : 'none';
+    const sel = document.getElementById('dread-pref');
+    if (sel) sel.value = window.getDreadPref();
+}
+
+function sync() {
+    try { renderButton(); syncPrefUi(); } catch (e) { console.warn('DREAD: render failed', e); }
+    if (!receiving()) { stopBed(true); clearInterval(D.bedTimer); D.bedTimer = null; D.bedSent = null; }
+}
+document.addEventListener('darkforest:features-changed', sync);
+document.addEventListener('DOMContentLoaded', sync);
+})();

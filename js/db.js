@@ -475,7 +475,7 @@ window.handleMediaPickerUpload = async function(prefix, input) {
 // to force stale browsers to reload: bump it on every deploy that changes how
 // data is stored, then (once live) raise min_client_build to match, so older
 // cached copies show a "reload" banner instead of writing incompatible data.
-window.DARKFOREST_BUILD = '2026-12-01.02';
+window.DARKFOREST_BUILD = '2026-12-03.01';
 window.appSettingsCache = {};
 window.isFeatureOn = function(key) {
     const row = window.appSettingsCache[key];
@@ -1293,6 +1293,9 @@ function initPresenceChannel(userProfile) {
         window.activePings.push({ x: payload.x, y: payload.y, color: payload.color, user: payload.username, startTime: Date.now() });
         if (window.AudioEngine) window.AudioEngine.playPing();
         if (typeof loadChatLogs === 'function') loadChatLogs();
+    }).on('broadcast', { event: 'dread' }, ({ payload }) => {
+        // DREAD effects from the DM (js/dread.js): nothing is stored, this is the only path.
+        if (typeof window.dreadReceive === 'function') window.dreadReceive(payload);
     }).subscribe(async (status) => {
         if (status === 'SUBSCRIBED') { presenceRetry = 0; await trackMyPresence(); }
         // The server closed the channel (rate limit, network drop, server restart): rejoin after a
