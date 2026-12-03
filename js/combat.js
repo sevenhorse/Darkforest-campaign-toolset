@@ -3841,6 +3841,11 @@ window.advanceCombatRound = async function() {
 // 'round-tick': after a round resolves (DM's browser) — reinforcement waves.
 // 'combat-tracker-rendered': after the Initiative tracker redraws — Deck View.
 // 'arsenal-attack-modal' (weaponId): after the personal-weapon attack popup opens — deck LOS info.
+// One Battle Map redraw for the whole tick instead of one per AI shot (js/battle-map.js holdBattleRenders).
+const resolveRoundTickUnheld = window.resolveRoundTick;
+window.resolveRoundTick = function(...args) {
+    return typeof window.holdBattleRenders === 'function' ? window.holdBattleRenders(() => resolveRoundTickUnheld.apply(this, args)) : resolveRoundTickUnheld.apply(this, args);
+};
 window.resolveRoundTick = window.withAfterHooks('round-tick', window.resolveRoundTick);
 window.renderCombatTracker = window.withAfterHooks('combat-tracker-rendered', window.renderCombatTracker);
 window.openArsenalAttackModal = window.withAfterHooks('arsenal-attack-modal', window.openArsenalAttackModal);

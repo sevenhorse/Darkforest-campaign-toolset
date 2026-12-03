@@ -475,7 +475,7 @@ window.handleMediaPickerUpload = async function(prefix, input) {
 // to force stale browsers to reload: bump it on every deploy that changes how
 // data is stored, then (once live) raise min_client_build to match, so older
 // cached copies show a "reload" banner instead of writing incompatible data.
-window.DARKFOREST_BUILD = '2026-12-03.10';
+window.DARKFOREST_BUILD = '2026-12-03.11';
 window.appSettingsCache = {};
 window.isFeatureOn = function(key) {
     const row = window.appSettingsCache[key];
@@ -1393,15 +1393,25 @@ function initShipTemplatesRealtimeChannel() {
    canvas (js/map.js has its own triggers). combat_tracker's `hp` is a
    snapshot string, not linked to ship_markers.
    Like every channel here, this also echoes to the acting client -- a
-   redundant but harmless refresh. */
+   redundant but harmless refresh.
+   Coalesced (2026-12-03, the High Vadum freeze): a round of AI fire in a big
+   battle writes dozens of ship_markers rows. Each event used to wait for the
+   (already coalesced) reload and then redraw the Vessel Deck and the whole
+   Battle Map ITSELF, so 60 events = 60 full redraws back to back, which froze
+   every browser for seconds (about 20 s on the table's machines). Now a burst
+   is one reload plus one redraw (plus one trailing pass for late events).
+   The returned promise still resolves after a refresh that started after
+   this event. */
+const refreshAfterShipMarkersChange = window.coalesceAsync(async function() {
+    if (typeof window.loadGalaxyData === 'function') await window.loadGalaxyData();
+    if (typeof window.renderVesselDeck === 'function') window.renderVesselDeck();
+    if (typeof window.renderBattleMapPanel === 'function') window.renderBattleMapPanel();
+});
+window.refreshAfterShipMarkersChange = refreshAfterShipMarkersChange;
 let shipMarkersRealtimeChannel = null;
 function initShipMarkersRealtimeChannel() {
     shipMarkersRealtimeChannel = db.channel('ship_markers_stream')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'ship_markers' }, async () => {
-            if (typeof window.loadGalaxyData === 'function') await window.loadGalaxyData();
-            if (typeof window.renderVesselDeck === 'function') window.renderVesselDeck();
-            if (typeof window.renderBattleMapPanel === 'function') window.renderBattleMapPanel();
-        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'ship_markers' }, () => refreshAfterShipMarkersChange())
         .subscribe();
 }
 

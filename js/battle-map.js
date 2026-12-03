@@ -72,7 +72,19 @@ window.strikeCraftRangeCap = function(wpn) {
    the Messenger's ai_stance. Returns a Set of enemy ship_marker ids.
    DM-confirmed rule: weapons with range 200+ (ship or squadron) get
    unlimited range against an uplinked target. */
+// Memo (2026-12-03, big-battle perf): target lists call this once per candidate per
+// weapon, and it scans every token against every ship. One answer per side is kept
+// until the current task ends (setTimeout 0), so a single redraw computes it once.
+let uplinkMemo = null;
 function getUplinkedEnemyIds(forOwnerIds) {
+    const key = JSON.stringify((forOwnerIds || []).slice().sort());
+    if (!uplinkMemo) { uplinkMemo = new Map(); setTimeout(() => { uplinkMemo = null; }, 0); }
+    if (uplinkMemo.has(key)) return uplinkMemo.get(key);
+    const result = getUplinkedEnemyIdsNow(forOwnerIds);
+    uplinkMemo.set(key, result);
+    return result;
+}
+function getUplinkedEnemyIdsNow(forOwnerIds) {
     if (!window.globalBattleEncounterCache) return new Set();
     const tokens = window.globalBattleEncounterCache.tokens || [];
     const messengerPositions = [];
@@ -879,7 +891,23 @@ window.onBattleMapRender = function(name, fn, order) {
     battleRenderHooks.sort((a, b) => a.order - b.order);
 };
 window.battleMapRenderHookNames = () => battleRenderHooks.map(h => h.name); // tests
+window.offBattleMapRender = function(name) { const i = battleRenderHooks.findIndex(h => h.name === name); if (i >= 0) battleRenderHooks.splice(i, 1); }; // tests
+/* Render hold (2026-12-03, the High Vadum freeze): a round tick in a big battle
+   fires dozens of AI shots, and each shot redrew the whole Battle Map (about
+   2.5 s of a 3.8 s round in the 84-token test). While a hold is on, redraws
+   just mark the map dirty; it redraws once when the last hold ends. */
+let battleRenderHold = 0, battleRenderPending = false;
+window.holdBattleRenders = async function(fn) {
+    battleRenderHold++;
+    try { return await fn(); }
+    finally {
+        battleRenderHold = Math.max(0, battleRenderHold - 1);
+        if (battleRenderHold === 0 && battleRenderPending) { battleRenderPending = false; window.renderBattleMapPanel(); }
+    }
+};
+window.battleRendersHeld = () => battleRenderHold > 0; // tests
 window.renderBattleMapPanel = function() {
+    if (battleRenderHold > 0) { battleRenderPending = true; return; }
     const r = renderBattleMapPanelCore.apply(this, arguments);
     for (const h of battleRenderHooks) {
         try { h.fn(); } catch (err) { console.error(`Battle Map render hook "${h.name}" failed`, err); }
