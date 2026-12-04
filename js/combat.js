@@ -2157,6 +2157,11 @@ window.DAMAGE_TYPES = {
         desc: 'Cryogenic disruptors that embrittle plating rather than melting it outright.', shreds: 'Exposed Hull once armor is stripped — brittle-fracture bonus', mitigatedBy: 'Nothing specific; weak vs intact armor' },
     'Corrosive': { color: '#7cbf3f', blockedBy: ['reactive', 'ablative'], bypassesLayers: ['hardened'], hullMult: 1, shieldMode: 'normal',
         desc: 'Acidic or nanite-based agents that eat through even hardened plating.', shreds: 'Hardened Armor specifically — ignores it entirely', mitigatedBy: 'Reactive Armor, Ablative Armor' },
+    // Sonic (DM 2026-12-03): needs a medium. Ship combat is in vacuum, so a Sonic
+    // ship weapon does nothing (resolveShipDamage). Personal combat: works where
+    // there is air - the DM rules on vented / vacuum areas.
+    'Sonic':     { color: '#ff66cc', blockedBy: [], bypassesLayers: [], hullMult: 1, shieldMode: 'normal', needsAir: true,
+        desc: 'Pressure-wave weapons. Brutal in an atmosphere, useless in vacuum.', shreds: 'Soft targets in air', mitigatedBy: 'Vacuum: no effect at all in ship combat' },
     'Healing':   { color: '#00e5a3', blockedBy: [], bypassesLayers: [], hullMult: 1, shieldMode: 'normal',
         desc: 'Repair-drone swarms, nanite weaves, or damage-control beams — restores rather than harms.', shreds: 'Nothing — restores Shields first, then Hull', mitigatedBy: 'N/A' }
 };
@@ -2171,7 +2176,7 @@ window.DAMAGE_TYPE_FAMILY = {
     'Energy': 'beam', 'Ion': 'beam', 'Exotic': 'beam', 'Antimatter': 'beam', 'Heat': 'beam',
     'Impact': 'tracer', 'Piercing': 'tracer', 'Cold': 'tracer',
     'Explosive': 'burst', 'Flak': 'burst', 'Corrosive': 'burst',
-    'Healing': 'pulse'
+    'Healing': 'pulse', 'Sonic': 'pulse'
 };
 
 window.buildDamageTypeOptionsHtml = function(selected) {
@@ -2269,6 +2274,7 @@ window.resolveShipDamage = function(targetShip, dmgType, totalDamage, opts) {
         const sides = Object.assign({}, sideInfo.cur, { [sideInfo.side]: hd });
         return { integrity_shields: s, integrity_reactive: r, integrity_ablative: a, integrity_hardened: window.sumArmorSides(sides), armor_sides: sides, hit_side: sideInfo.side, integrity_hull: h, log };
     };
+    if (info.needsAir) { log = `[SONIC] No air in space to carry it — no effect. `; return finish(); }
 
     if (dmgType === 'Healing') {
         // `!== undefined`, not `|| default`: Healing must respect a genuine 0 max.
@@ -2866,6 +2872,15 @@ window.renderArsenal = function() {
                 const rl = (w.range_long === null || w.range_long === undefined) ? '∞' : w.range_long;
                 ammoLabel += `<div style="font-size:9px; color:#6b826a;" title="Deck fights: past short = -2 to hit, past long = no shot">Range: ${rs}/${rl} sq</div>`;
             }
+            { // burst / modes / auto-hit tags (2026-12-03)
+                const tags = [];
+                if ((w.burst_max || 1) > 1) tags.push(w.burst_fixed ? `BURST ${w.burst_max}` : `AUTO ×${w.burst_max}`);
+                if (w.any_damage_type) tags.push('ANY TYPE');
+                if (w.auto_hit) tags.push('ALWAYS HITS');
+                const nModes = Array.isArray(w.fire_modes) ? w.fire_modes.length : 0;
+                if (nModes) tags.push(`+${nModes} MODE${nModes === 1 ? '' : 'S'}`);
+                if (tags.length) ammoLabel += `<div style="font-size:9px; color:#ffaa00;" title="${window.escapeHtml((w.fire_modes || []).map(m => m.name).join(', '))}">${tags.join(' · ')}</div>`;
+            }
             if (typeof window.weaponApCost === 'function') {
                 const apc = window.weaponApCost(w), apb = parseInt(w.ap_bonus) || 0;
                 ammoLabel += `<div class="pap-field" style="font-size:9px; color:#c9962f;" title="Action Points: cost per attack${apb ? ', and the bonus this weapon adds to your AP each turn' : ''}">AP ${apc}${apb ? ` · ${apb > 0 ? '+' : ''}${apb} AP/turn` : ''}</div>`;
@@ -3003,6 +3018,16 @@ window.deleteArsenalItem = async function(id) {
             <input type="text" id="arsenal-edit-ammoitem" list="cargo-catalog-names" placeholder="e.g. Plasma Cells" style="border-color:#ffaa00;">
             <label for="arsenal-edit-dmgtype" style="font-size:9px; color:#6b826a;">Damage Type (optional)</label>
             <select id="arsenal-edit-dmgtype" style="border-color:#ffaa00;"><option value="">None</option></select>
+            <div style="display:flex; gap:10px; margin-top:6px;">
+                <div style="flex:1;"><label for="arsenal-edit-burst" style="font-size:9px; color:#6b826a;" title="Full auto / bursts: up to this many rounds in one attack (one to-hit roll, damage per round, ammo per round)">Rounds per attack (max)</label><input type="number" id="arsenal-edit-burst" min="1" style="border-color:#ffaa00; text-align:center;"></div>
+                <div style="flex:1;"><label for="arsenal-edit-onhit" style="font-size:9px; color:#6b826a;" title="Shown when the attack hits, e.g. a status effect">On-hit note (optional)</label><input type="text" id="arsenal-edit-onhit" style="border-color:#ffaa00;"></div>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:6px;">
+                <label style="font-size:10px; color:#d4c5a9; display:flex; align-items:center; gap:4px; cursor:pointer;"><input type="checkbox" id="arsenal-edit-burstfixed" style="margin:0;"> Always fires the full burst</label>
+                <label style="font-size:10px; color:#d4c5a9; display:flex; align-items:center; gap:4px; cursor:pointer;"><input type="checkbox" id="arsenal-edit-anytype" style="margin:0;"> Pick damage type per attack</label>
+                <label style="font-size:10px; color:#d4c5a9; display:flex; align-items:center; gap:4px; cursor:pointer;"><input type="checkbox" id="arsenal-edit-autohit" style="margin:0;"> Always hits (no to-hit roll)</label>
+            </div>
+            <div id="arsenal-edit-modes-note" style="font-size:9px; color:#6b826a; margin-top:4px;"></div>
             <label for="arsenal-edit-explodes" style="font-size:10px; color:#d4c5a9; display:flex; align-items:center; gap:4px; cursor:pointer; margin-top:8px;">
                 <input type="checkbox" id="arsenal-edit-explodes" style="margin:0;"> Exploding Dice
             </label>
@@ -3033,7 +3058,12 @@ window.deleteArsenalItem = async function(id) {
                 ammo_item: window.snapToCatalogName(document.getElementById('arsenal-edit-ammoitem').value) || null,
                 // Pre-filled from the weapon, so a save with the AP switch off writes them back unchanged.
                 ap_cost: (v => v === '' ? null : Math.max(0, parseInt(v) || 0))(document.getElementById('arsenal-edit-apcost').value.trim()),
-                ap_bonus: parseInt(document.getElementById('arsenal-edit-apbonus').value) || 0
+                ap_bonus: parseInt(document.getElementById('arsenal-edit-apbonus').value) || 0,
+                burst_max: (v => v === '' ? null : Math.max(1, parseInt(v) || 1))(document.getElementById('arsenal-edit-burst').value.trim()),
+                burst_fixed: document.getElementById('arsenal-edit-burstfixed').checked,
+                any_damage_type: document.getElementById('arsenal-edit-anytype').checked,
+                auto_hit: document.getElementById('arsenal-edit-autohit').checked,
+                on_hit_note: document.getElementById('arsenal-edit-onhit').value.trim() || null
             };
             const { error } = await db.from('character_arsenal').update(updates).eq('id', currentId);
             if (error) { alert("Failed to save changes: " + error.message); return; }
@@ -3059,6 +3089,13 @@ window.deleteArsenalItem = async function(id) {
         document.getElementById('arsenal-edit-ammoitem').value = wpn.ammo_item || '';
         document.getElementById('arsenal-edit-apcost').value = (wpn.ap_cost === null || wpn.ap_cost === undefined) ? '' : wpn.ap_cost;
         document.getElementById('arsenal-edit-apbonus').value = wpn.ap_bonus || 0;
+        document.getElementById('arsenal-edit-burst').value = wpn.burst_max || '';
+        document.getElementById('arsenal-edit-burstfixed').checked = !!wpn.burst_fixed;
+        document.getElementById('arsenal-edit-anytype').checked = !!wpn.any_damage_type;
+        document.getElementById('arsenal-edit-autohit').checked = !!wpn.auto_hit;
+        document.getElementById('arsenal-edit-onhit').value = wpn.on_hit_note || '';
+        const modes = Array.isArray(wpn.fire_modes) ? wpn.fire_modes : [];
+        document.getElementById('arsenal-edit-modes-note').textContent = modes.length ? `Also has fire mode${modes.length === 1 ? '' : 's'}: ${modes.map(m => m.name || '?').join(', ')} (set by the DM; pick one when attacking).` : '';
         overlay.style.display = 'flex';
     };
 })();
@@ -3143,7 +3180,7 @@ window.DAMAGE_TYPE_TO_SKILL = {
     'Cold': 'Ballistic Weapons', 'Corrosive': 'Ballistic Weapons',
     'Energy': 'Energy Weapons', 'Ion': 'Energy Weapons', 'Heat': 'Energy Weapons',
     'Antimatter': 'Energy Weapons', 'Exotic': 'Energy Weapons',
-    'Explosive': 'Explosives', 'Healing': 'Medical'
+    'Explosive': 'Explosives', 'Healing': 'Medical', 'Sonic': 'Energy Weapons'
 };
 
 function rollExplodingDie(faces, canExplode, explodeThreshold) {
@@ -3227,6 +3264,7 @@ function rollExplodingDie(faces, canExplode, explodeThreshold) {
             <select id="atk-skill-select" style="border-color:#ff3333;">
                 ${skillList.map(s => `<option value="${s}">${s}</option>`).join('')}
             </select>
+            <div id="atk-fire-group" style="margin-top:6px;"></div>
             <div id="atk-defense-group" style="margin-top:6px;"></div>
             <label for="atk-situational-mod" style="font-size:9px; color:#6b826a; margin-top:6px; display:block;">Situational Defense Mod (cover, prone, etc. — any defender)</label>
             <input type="number" id="atk-situational-mod" value="0" step="1" style="border-color:#ff3333;">
@@ -3241,6 +3279,51 @@ function rollExplodingDie(faces, canExplode, explodeThreshold) {
         document.getElementById('atk-target-select').addEventListener('change', renderDefenseGroup);
         document.getElementById('atk-resolve-btn').addEventListener('click', () => window.resolveArsenalAttack(currentWeaponId));
     }
+
+    /* Burst fire, fire modes, auto-hit (2026-12-03, DM: Carver's Koshaim-20 and
+       its underbarrel launcher). See window.arsenalFireMode and
+       window.readArsenalFireForm below; resolveArsenalAttack uses both. */
+    function renderFireGroup(wpn) {
+        const box = document.getElementById('atk-fire-group');
+        if (!box) return;
+        const modes = Array.isArray(wpn.fire_modes) ? wpn.fire_modes : [];
+        const modeSel = document.getElementById('atk-mode-select');
+        const modeIdx = modeSel ? (parseInt(modeSel.value) || 0) : 0;
+        const eff = window.arsenalFireMode(wpn, modeIdx);
+        const left = (wpn.ammo === null || wpn.ammo === undefined) ? Infinity : wpn.ammo;
+        const max = Math.max(1, Math.min(eff.burst_max || 1, left));
+        const typeSel = (val) => `<select class="atk-grp-type" style="border-color:#ff3333; flex:1; margin:0;">${window.buildDamageTypeOptionsHtml(val || (eff.damage_type ? window.normalizeDamageType(eff.damage_type) : 'Impact'))}</select>`;
+        let html = '';
+        if (modes.length) {
+            html += `<label for="atk-mode-select" style="font-size:9px; color:#6b826a;">Fire mode</label>
+                <select id="atk-mode-select" style="border-color:#ff3333;" onchange="window.rerenderArsenalFireGroup()">
+                    <option value="0"${modeIdx === 0 ? ' selected' : ''}>${window.escapeHtml(wpn.name)} (primary)</option>
+                    ${modes.map((m, i) => `<option value="${i + 1}"${modeIdx === i + 1 ? ' selected' : ''}>${window.escapeHtml(m.name || ('Mode ' + (i + 2)))}</option>`).join('')}
+                </select>`;
+        }
+        const desc = `${window.escapeHtml(eff.dice)}${eff.explodes ? ' exploding' : ''} per round${eff.damage_type && !eff.any_damage_type ? ' · ' + window.escapeHtml(window.normalizeDamageType(eff.damage_type)) : ''}`;
+        if (eff.auto_hit) html += `<div style="font-size:10px; color:#00e5a3; margin-top:4px;">🎯 Guided: this always hits (no to-hit roll).</div>`;
+        if (eff.burst_fixed && (eff.burst_max || 1) > 1) {
+            html += `<div style="font-size:10px; color:#d4c5a9; margin-top:4px;">Fires a burst of <strong id="atk-fixed-rounds">${max}</strong> round${max === 1 ? '' : 's'} (${desc}).</div>`;
+            if (eff.any_damage_type) html += `<div id="atk-groups" style="margin-top:4px;"><div class="atk-grp" style="display:flex; gap:4px;"><input type="hidden" class="atk-grp-n" value="${max}">${typeSel()}</div></div>`;
+        } else if (max > 1 || eff.any_damage_type) {
+            html += `<div style="font-size:9px; color:#6b826a; margin-top:4px;">Rounds this attack (max <span id="atk-max-rounds">${max}</span>; ${desc})${eff.any_damage_type ? '. Pick a damage type per group of rounds.' : ''}</div>
+                <div id="atk-groups"><div class="atk-grp" style="display:flex; gap:4px; margin-top:2px;"><input type="number" class="atk-grp-n" min="1" max="${max}" value="${max}" style="width:64px; margin:0; border-color:#ff3333; text-align:center;">${eff.any_damage_type ? typeSel() : ''}</div></div>
+                ${eff.any_damage_type && max > 1 ? `<button type="button" class="layer-edit" style="margin-top:4px; font-size:9px; padding:2px 6px;" onclick="window.addArsenalFireGroup()">+ ANOTHER TYPE</button>` : ''}`;
+        }
+        box.innerHTML = html;
+        box.dataset.max = String(max);
+        const sk = document.getElementById('atk-skill-select');
+        const dt = eff.damage_type ? window.normalizeDamageType(eff.damage_type) : null;
+        if (sk && dt && window.DAMAGE_TYPE_TO_SKILL[dt]) sk.value = window.DAMAGE_TYPE_TO_SKILL[dt];
+    }
+    window.rerenderArsenalFireGroup = function() { const myProf = allProfiles.find(p => p.id === currentUserId); const w = myProf && (myProf.arsenal || []).find(x => x.id === currentWeaponId); if (w) renderFireGroup(w); };
+    window.addArsenalFireGroup = function() {
+        const g = document.getElementById('atk-groups'); if (!g || !g.firstElementChild) return;
+        const row = g.firstElementChild.cloneNode(true);
+        row.querySelector('.atk-grp-n').value = 1;
+        g.appendChild(row);
+    };
 
     window.openArsenalAttackModal = function(weaponId) {
         const myProf = allProfiles.find(p => p.id === currentUserId);
@@ -3258,6 +3341,8 @@ function rollExplodingDie(faces, canExplode, explodeThreshold) {
         populateTargetOptions();
         const dt = wpn.damage_type ? window.normalizeDamageType(wpn.damage_type) : null;
         document.getElementById('atk-skill-select').value = (dt && window.DAMAGE_TYPE_TO_SKILL[dt]) || 'Ballistic Weapons';
+        const fg = document.getElementById('atk-fire-group'); if (fg) fg.innerHTML = '';
+        renderFireGroup(wpn);
         renderDefenseGroup();
         const sitEl = document.getElementById('atk-situational-mod'); if (sitEl) sitEl.value = 0;
         overlay.style.display = 'flex';
@@ -3265,6 +3350,36 @@ function rollExplodingDie(faces, canExplode, explodeThreshold) {
 
     window.closeArsenalAttackModal = function() { if (overlay) overlay.style.display = 'none'; };
 })();
+
+/* The weapon as fired in mode modeIdx (0 = the row itself; 1+ = fire_modes[i-1],
+   whose fields override the row's). Modes share the row's magazine. */
+window.arsenalFireMode = function(wpn, modeIdx) {
+    const base = {
+        name: wpn.name, dice: wpn.dice, modifier: wpn.modifier, damage_type: wpn.damage_type, explodes: !!wpn.explodes,
+        auto_hit: !!wpn.auto_hit, burst_max: wpn.burst_max || 1, burst_fixed: !!wpn.burst_fixed, any_damage_type: !!wpn.any_damage_type,
+        ap_cost: wpn.ap_cost, on_hit_note: wpn.on_hit_note || null, mode_name: null
+    };
+    const m = modeIdx > 0 && Array.isArray(wpn.fire_modes) ? wpn.fire_modes[modeIdx - 1] : null;
+    if (!m) return base;
+    const out = Object.assign({}, base);
+    ['dice', 'modifier', 'damage_type', 'explodes', 'auto_hit', 'burst_max', 'burst_fixed', 'any_damage_type', 'ap_cost', 'on_hit_note'].forEach(k => { if (m[k] !== undefined) out[k] = m[k]; });
+    out.burst_max = out.burst_max || 1;
+    out.mode_name = m.name || ('Mode ' + (modeIdx + 1));
+    return out;
+};
+/* Reads the attack popup's fire section: [{ n, type }] groups of rounds (summing
+   to at most the allowed burst), or one round of the weapon's own type. */
+window.readArsenalFireForm = function(eff) {
+    const box = document.getElementById('atk-fire-group');
+    const max = box ? (parseInt(box.dataset.max) || 1) : 1;
+    const own = eff.damage_type ? window.normalizeDamageType(eff.damage_type) : null;
+    const rows = box ? Array.from(box.querySelectorAll('.atk-grp')) : [];
+    let groups = rows.map(r => ({ n: Math.max(0, parseInt((r.querySelector('.atk-grp-n') || {}).value) || 0), type: (r.querySelector('.atk-grp-type') || {}).value || own })).filter(g => g.n > 0);
+    if (eff.burst_fixed && !rows.length) groups = [{ n: max, type: own }];
+    if (!groups.length) groups = [{ n: 1, type: own }];
+    const total = groups.reduce((a, g) => a + g.n, 0);
+    return { groups, total, max, error: total > max ? `That's ${total} rounds; this attack can fire at most ${max}.` : null };
+};
 
 window.resolveArsenalAttack = async function(weaponId) {
     // Add-ons can refuse the shot first (deck plans: no line of sight).
@@ -3288,6 +3403,11 @@ window.resolveArsenalAttack = async function(weaponId) {
     const deckRange = typeof window.deckRangeCheck === 'function' ? window.deckRangeCheck(wpn, target.id) : null;
     if (deckRange && deckRange.refuse) { alert(deckRange.refuse); return; }
     const skillName = document.getElementById('atk-skill-select').value;
+    const modeSelEl = document.getElementById('atk-mode-select');
+    const eff = window.arsenalFireMode(wpn, modeSelEl ? (parseInt(modeSelEl.value) || 0) : 0);
+    if (!eff.dice || !String(eff.dice).trim().match(diceRegex)) { alert("This fire mode's dice format is invalid."); return; }
+    const fire = window.readArsenalFireForm(eff);
+    if (fire.error) { alert(fire.error); return; }
 
     // --- Attacker roll: flat d20 (no explode) + skill mod + perk/augment/gear bonus on that skill ---
     // (DM decision: weapon modifier is damage-only, NOT added to to-hit.)
@@ -3295,7 +3415,7 @@ window.resolveArsenalAttack = async function(weaponId) {
     let atkTotal = Math.floor(Math.random() * 20) + 1;
     atkBreakdown.push(`d20: ${atkTotal}`);
 
-    const modVal = parseInt(wpn.modifier) || 0; // used for the damage roll below only
+    const modVal = parseInt(eff.modifier) || 0; // used for the damage roll below only
 
     const safeSkillKey = skillName.toLowerCase().replace(/[^a-z0-9]/g, '_');
     const skillMod = (myProf.skills || {})[safeSkillKey] || 0;
@@ -3356,20 +3476,25 @@ window.resolveArsenalAttack = async function(weaponId) {
     const attackerIsPlayer = currentUserRole !== 'dm';
     const defenderIsPlayer = isPC; // isPC already requires a non-DM owner, see the comment above
     let hit;
-    if (atkTotal > defTotal) hit = true;
+    if (eff.auto_hit) hit = true; // guided: no contest
+    else if (atkTotal > defTotal) hit = true;
     else if (atkTotal < defTotal) hit = false;
     else hit = !(defenderIsPlayer && !attackerIsPlayer);
 
-    // Ammo is consumed on any fired shot, hit or miss.
+    // Ammo is consumed on any fired shot, hit or miss: one per round in a burst.
     if (wpn.ammo !== null && wpn.ammo !== undefined) {
-        wpn.ammo = Math.max(0, wpn.ammo - 1);
+        wpn.ammo = Math.max(0, wpn.ammo - fire.total);
         await db.from('character_arsenal').update({ ammo: wpn.ammo }).eq('id', wpn.id);
         if (typeof window.renderArsenal === 'function') window.renderArsenal();
     }
 
-    let resultHtml = `
+    const fireLine = (eff.mode_name || fire.total > 1) ? `<strong>Fire:</strong> ${eff.mode_name ? window.escapeHtml(eff.mode_name) + ' · ' : ''}${fire.total} round${fire.total === 1 ? '' : 's'}<br>` : '';
+    let resultHtml = eff.auto_hit ? `
         <div style="margin-top:4px; padding:4px; border-left:2px solid #ff3333; background:rgba(255,51,51,0.1);">
-            <strong>To-Hit:</strong> ${atkBreakdown.join(' + ')} = <strong style="color:#ffaa00;">${atkTotal}</strong><br>
+            ${fireLine}<strong style="color:#00e5a3;">🎯 GUIDED — ✅ HIT</strong> (no to-hit roll)
+        </div>` : `
+        <div style="margin-top:4px; padding:4px; border-left:2px solid #ff3333; background:rgba(255,51,51,0.1);">
+            ${fireLine}<strong>To-Hit:</strong> ${atkBreakdown.join(' + ')} = <strong style="color:#ffaa00;">${atkTotal}</strong><br>
             <strong>Defense:</strong> ${window.escapeHtml(defLabel)} = <strong style="color:#00e1ff;">${defTotal}</strong><br>
             <strong style="color:${hit ? '#00e5a3' : '#ff3333'};">${hit ? '✅ HIT' : '❌ MISS'}</strong>
         </div>`;
@@ -3377,35 +3502,47 @@ window.resolveArsenalAttack = async function(weaponId) {
     let finalTotal = atkTotal;
 
     if (hit) {
-        // wpn.dice was validated before anything else ran, so this match always succeeds.
-        const match = wpn.dice.trim().match(diceRegex);
+        // eff.dice was validated above. Every round rolls the weapon's dice; the
+        // modifier is added once per attack. A burst split across damage types
+        // (any_damage_type) reports one subtotal per type, since armor cares.
+        const match = String(eff.dice).trim().match(diceRegex);
         let numDice = parseInt(match[1]) || 1;
         let diceFaces = parseInt(match[2]);
-        let canExplode = wpn.explodes && diceFaces >= 2;
+        let canExplode = eff.explodes && diceFaces >= 2;
         let dmgTotal = 0;
-        let dmgBreakdownParts = [];
-        for (let i = 0; i < numDice; i++) {
-            const { rollTotal, subRolls } = rollExplodingDie(diceFaces, canExplode);
-            dmgTotal += rollTotal;
-            dmgBreakdownParts.push(`(d${diceFaces}: ${subRolls.join('💥')})`);
-        }
-        dmgTotal += modVal;
-        if (modVal !== 0) dmgBreakdownParts.push(`[Mod: ${modVal >= 0 ? '+' : ''}${modVal}]`);
+        const lines = [];
+        fire.groups.forEach((g, gi) => {
+            let sub = 0; const parts = [];
+            for (let r = 0; r < g.n; r++) {
+                for (let i = 0; i < numDice; i++) {
+                    const { rollTotal, subRolls } = rollExplodingDie(diceFaces, canExplode);
+                    sub += rollTotal;
+                    parts.push(`(d${diceFaces}: ${subRolls.join('💥')})`);
+                }
+            }
+            if (gi === 0 && modVal !== 0) { sub += modVal; parts.push(`[Mod: ${modVal >= 0 ? '+' : ''}${modVal}]`); }
+            dmgTotal += sub;
+            const showType = (fire.groups.length > 1 || eff.any_damage_type) && g.type;
+            const typeTag = showType ? ` <span style="color:${(window.DAMAGE_TYPES[g.type] || {}).color || '#d4c5a9'};">${window.escapeHtml(g.type)}</span>` : '';
+            const roundsTag = fire.total > 1 ? ` (${g.n} round${g.n === 1 ? '' : 's'})` : '';
+            lines.push(`<strong>Damage${roundsTag}:</strong> ${parts.join(' + ')} = <strong style="color:#ff3333;">${sub} Dmg</strong>${typeTag}`);
+        });
         finalTotal = dmgTotal;
         resultHtml += `
             <div style="margin-top:4px; padding:4px; border-left:2px solid #ffaa00; background:rgba(255,170,0,0.1);">
-                <strong>Damage:</strong> ${dmgBreakdownParts.join(' + ')} = <strong style="color:#ff3333;">${dmgTotal} Dmg</strong>
+                ${lines.join('<br>')}${fire.groups.length > 1 ? `<br><strong>Total:</strong> <strong style="color:#ff3333;">${dmgTotal} Dmg</strong>` : ''}
             </div>`;
+        if (eff.on_hit_note) resultHtml += `<div style="margin-top:4px; padding:4px; border-left:2px solid #ff66cc; background:rgba(255,102,204,0.1);">${window.escapeHtml(eff.on_hit_note)}</div>`;
     }
 
-    // Personal Action Points (js/action-points.js): tracked only, never refuses.
-    if (typeof window.spendPersonalAp === 'function') resultHtml += await window.spendPersonalAp(wpn);
+    // Personal Action Points (js/action-points.js): tracked only, never refuses. A fire mode may cost differently.
+    if (typeof window.spendPersonalAp === 'function') resultHtml += await window.spendPersonalAp(Object.assign({}, wpn, { ap_cost: eff.ap_cost }));
 
     if (window.AudioEngine) window.AudioEngine.playShoot();
     if (typeof window.closeArsenalAttackModal === 'function') window.closeArsenalAttackModal();
 
     if (typeof window.broadcastRoll === 'function') {
-        await window.broadcastRoll(`[${myProf.username || 'Commander'}] ATTACKS ${target.name} with ${wpn.name}`, resultHtml, finalTotal);
+        await window.broadcastRoll(`[${myProf.username || 'Commander'}] ATTACKS ${target.name} with ${wpn.name}${eff.mode_name ? ' (' + eff.mode_name + ')' : ''}`, resultHtml, finalTotal);
     }
 };
 
