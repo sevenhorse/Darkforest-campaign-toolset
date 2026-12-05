@@ -705,15 +705,52 @@ window.deckPaintSquare = async function (x, y, k) {
     const i = y * plan.cols + x;
     if (tiles[i] === k) return null;
     tiles[i] = k;
-    const nextPlan = Object.assign({}, plan, { tiles: tiles.join('') });
-    delete nextPlan._t;
     const doors = Object.assign({}, F.fight.doors || {});
     if (k !== 'd') delete doors[i];
-    F.fight.plan = Object.assign({}, nextPlan, { _t: tiles.join('') });
-    F._visKey = null;
-    await afterWrite({ doors }, { plan: JSON.parse(JSON.stringify(nextPlan)) });
+    await saveFightTiles(tiles, doors);
     dmLog.unshift(`TERRAIN: ${T.name} at ${x + 1},${y + 1}`); if (dmLog.length > 30) dmLog.pop();
     return null;
+};
+// Writes a changed tile list to this fight's copy of the map (shared by
+// TERRAIN and SPREAD HAZARD).
+async function saveFightTiles(tiles, doors) {
+    const plan = F.fight.plan;
+    const nextPlan = Object.assign({}, plan, { tiles: tiles.join('') });
+    delete nextPlan._t;
+    F.fight.plan = Object.assign({}, nextPlan, { _t: tiles.join('') });
+    F._visKey = null;
+    await afterWrite({ doors: doors || Object.assign({}, F.fight.doors || {}) }, { plan: JSON.parse(JSON.stringify(nextPlan)) });
+}
+/* SPREAD HAZARD (DM, during a fight; 2026-12-05, Engineering Aft coolant
+   breach). Every floor square next to a hazard square (up, down, left,
+   right) becomes hazard: one ring per click. Only floor catches; walls,
+   doors (open or shut), cover, airlocks and void stop it, so a sealed
+   blast door really does hold it back. Pure part is window.deckSpreadTiles
+   (tested); returns the new tile string and how many squares changed. */
+window.deckSpreadTiles = function (plan) {
+    const tiles = normTiles(plan).split(''), cols = plan.cols, rows = plan.rows, add = [];
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+        const i = y * cols + x;
+        if (tiles[i] !== 'f') continue;
+        if ((x > 0 && tiles[i - 1] === 'h') || (x < cols - 1 && tiles[i + 1] === 'h') || (y > 0 && tiles[i - cols] === 'h') || (y < rows - 1 && tiles[i + cols] === 'h')) add.push(i);
+    }
+    add.forEach(i => { tiles[i] = 'h'; });
+    return { tiles, added: add.length };
+};
+window.deckSpreadHazard = async function () {
+    if (!isDm() || !F.fight) return 'No fight.';
+    const plan = F.fight.plan;
+    if (!normTiles(plan).includes('h')) return 'There is no hazard to spread yet. Paint a hazard square with TERRAIN first.';
+    const r = window.deckSpreadTiles(plan);
+    if (!r.added) return 'The hazard has nowhere left to spread (only floor squares catch).';
+    await saveFightTiles(r.tiles);
+    dmLog.unshift(`HAZARD SPREAD: +${r.added} squares`); if (dmLog.length > 30) dmLog.pop();
+    renderDeckView();
+    return null;
+};
+window.deckSpreadHazardClick = async function () {
+    const why = await window.deckSpreadHazard();
+    if (why) { if (typeof window.showToast === 'function') window.showToast(why); else alert(why); }
 };
 window.deckVent = async function (x, y) {
     if (!isDm() || !F.fight) return null;
@@ -879,7 +916,7 @@ function renderDeckView() {
     const canEnd = dm ? F.tokens.length > 0 : !!(cur && controls(cur));
     // A player under fog with nobody from the party on the board sees only black: say why.
     const fogDark = !dm && fog && !F.tokens.some(isPcTok);
-    const paintBar = F.paint ? `TERRAIN: pick a tile, then click squares. ${PAINT_TILES.map(k => `<button type="button" class="dkv-btn${F.paint === k ? ' on' : ''}" onclick="window.deckPaintPick('${k}')">${TILES[k].name.toUpperCase()}</button>`).join(' ')}` : '';
+    const paintBar = F.paint ? `TERRAIN: pick a tile, then click squares. ${PAINT_TILES.map(k => `<button type="button" class="dkv-btn${F.paint === k ? ' on' : ''}" onclick="window.deckPaintPick('${k}')">${TILES[k].name.toUpperCase()}</button>`).join(' ')} · <button type="button" class="dkv-btn" onclick="window.deckSpreadHazardClick()" title="Grow every hazard area by one square. Only floor catches: walls, doors, cover and airlocks stop it">☣ SPREAD HAZARD</button>` : '';
     const help = fogDark ? '🌫 Fog of war: nobody from your party is on the board yet, so you can\'t see anything. The DM places you.' : F.deploy ? `Click a floor square for ${esc(F.deploy.name)} ${F.deploy.n} (${F.deploy.left} to place). Group initiative ${F.deploy.initiative} (d20 ${F.deploy.roll} ${F.deploy.bonus >= 0 ? '+' : '−'} ${Math.abs(F.deploy.bonus)}).` : F.placing ? 'Click a floor square to place the token.' : F.vent ? 'VENT: click an airlock square. Everyone within 3 squares who can see it rolls ' + esc(plan.vent_dice || '2d6') + '; open doors nearby slam shut.' : F.los ? 'Line of sight: click a second square.' : (dm ? 'Drag any token (free for you). Click a door to open/close it. ' : 'On your turn, drag your token; highlighted squares are in reach. Click a door next to you to open/close it. ') + 'Use 👁 LOS to check sight between two squares.';
     v.innerHTML = `
         <div class="dkv-head">
