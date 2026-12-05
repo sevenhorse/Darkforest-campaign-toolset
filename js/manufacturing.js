@@ -350,13 +350,13 @@ window.renderManufacturingPanel = function() {
             <div class="note-card" style="border-left: 3px solid ${bp.status === 'draft' ? '#ffaa00' : '#3c4e36'};">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start;">
                     <div>
-                        <strong style="color:${bp.status === 'draft' ? '#ffaa00' : '#c9962f'}; font-size:12px;">${bp.name}</strong>
+                        <strong style="color:${bp.status === 'draft' ? '#ffaa00' : '#c9962f'}; font-size:12px;">${window.escapeHtml(bp.name)}</strong>
                         <span style="font-size:8px; color:${tierColor}; margin-left:6px;">${formatBlueprintTier(tier)}${tierWarn}${infraNote}</span>
                         ${bp.status === 'draft' ? '<span style="font-size:8px; color:#ffaa00;"> · PENDING REVIEW</span>' : ''}
-                        <p style="margin:2px 0 0 0; font-size:10px; color:#d4c5a9;">${bp.description || ''}</p>
-                        <p style="margin:4px 0 0 0; font-size:9px; color:#6b826a;">Cost: ${describeBlueprintCost(bp)} &nbsp;·&nbsp; Time: ${bp.time_cost_hours}h</p>
-                        <p style="margin:2px 0 0 0; font-size:9px; color:#6b826a;">${describeBlueprintOutput(bp)}</p>
-                        ${proposer ? `<span class="author-tag">proposed by: ${proposer.username || 'Commander'}</span>` : ''}
+                        <p style="margin:2px 0 0 0; font-size:10px; color:#d4c5a9;">${window.escapeHtml(bp.description || '')}</p>
+                        <p style="margin:4px 0 0 0; font-size:9px; color:#6b826a;">Cost: ${window.escapeHtml(describeBlueprintCost(bp))} &nbsp;·&nbsp; Time: ${bp.time_cost_hours}h</p>
+                        <p style="margin:2px 0 0 0; font-size:9px; color:#6b826a;">${window.escapeHtml(describeBlueprintOutput(bp))}</p>
+                        ${proposer ? `<span class="author-tag">proposed by: ${window.escapeHtml(proposer.username || 'Commander')}</span>` : ''}
                     </div>
                     <div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; max-width:110px;">
                         ${(currentUserRole === 'dm' && bp.status === 'draft') ? `<button class="btn-deploy" onclick="window.approveBlueprint('${bp.id}')" style="width:auto; margin:0; padding:3px 6px; font-size:9px;">✓ APPROVE</button>` : ''}
@@ -394,12 +394,12 @@ window.renderManufacturingPanel = function() {
             const remaining = Math.max(0, readyAt - (window.universeTimeHours || 0));
             const src = window.manufacturingOrderSource(o);
             const canCancel = src.canCancel;
-            const sourceLabel = `${src.isColony ? '🏛' : '🚀'} ${src.label}`;
+            const sourceLabel = `${src.isColony ? '🏛' : '🚀'} ${window.escapeHtml(src.label)}`;
             html += `
             <div class="note-card">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start;">
                     <div>
-                        <strong style="color:#c9962f; font-size:11px;">${o.blueprint_name || 'Unknown Blueprint'}</strong>
+                        <strong style="color:#c9962f; font-size:11px;">${window.escapeHtml(o.blueprint_name || 'Unknown Blueprint')}</strong>
                         <p style="margin:2px 0 0 0; font-size:9px; color:#6b826a;">${sourceLabel}${o.discount_pct ? ` &nbsp;·&nbsp; ${o.discount_pct}% discount applied` : ''}</p>
                         <p style="margin:2px 0 0 0; font-size:9px; color:${o.status === 'queued' ? '#8fa7b0' : '#d4c5a9'};">${window.manufacturingOrderStatus(o)}</p>
                     </div>
@@ -429,7 +429,7 @@ window.renderColonyManufacturingBox = function(colony) {
         const remaining = Math.max(0, (o.started_at_hours || 0) + (o.duration_hours || 0) - (window.universeTimeHours || 0));
         // This box only renders for DM/owner, so cancel is offered here.
         // Cancel refunds a colony order's snapshot into colony storage.
-        progressHtml += `<div style="display:flex; justify-content:space-between; align-items:center; margin-top:2px;"><p style="margin:0; font-size:8px; color:#6b826a;">"${o.blueprint_name}" — ${window.manufacturingOrderStatus(o).replace(/^\S+ /, '')}</p><button class="layer-del" onclick="window.cancelManufacturingOrder('${o.id}')" style="flex:0 0 auto; padding:1px 5px; font-size:8px; margin-left:6px;" title="Cancel this build">✕</button></div>`;
+        progressHtml += `<div style="display:flex; justify-content:space-between; align-items:center; margin-top:2px;"><p style="margin:0; font-size:8px; color:#6b826a;">"${window.escapeHtml(o.blueprint_name)}" — ${window.manufacturingOrderStatus(o).replace(/^\S+ /, '')}</p><button class="layer-del" onclick="window.cancelManufacturingOrder('${o.id}')" style="flex:0 0 auto; padding:1px 5px; font-size:8px; margin-left:6px;" title="Cancel this build">✕</button></div>`;
     });
     if (inProgress.length) { const u = window.manufacturingLineUsage('colony', colony.id); progressHtml = `<p style="margin:2px 0 0 0; font-size:8px; color:#8fa7b0;">Production lines: ${u.busy}/${u.lines} busy${u.queued ? ` · ${u.queued} queued` : ''}</p>` + progressHtml; }
     const facilityNote = colony.has_manufacturing_facility
@@ -466,7 +466,7 @@ window.approveBlueprint = async function(id) {
     const { error } = await db.from('manufacturing_blueprints').update({ status: 'approved' }).eq('id', id);
     if (error) { alert('Failed to approve blueprint: ' + error.message); return; }
     await ensureCatalogEntryForOutput(bp);
-    await db.from('chat_logs').insert({ sender_id: null, message_type: 'system', content: `📋 [OVERSEER] Blueprint "${bp.name}" approved and added to the active manufacturing catalog.` });
+    await db.from('chat_logs').insert({ sender_id: null, message_type: 'system', content: `📋 [OVERSEER] Blueprint "${window.escapeHtml(bp.name)}" approved and added to the active manufacturing catalog.` });
     loadManufacturingBlueprints();
 };
 
@@ -484,7 +484,7 @@ window.approveBlueprint = async function(id) {
         workingCosts.forEach((c, idx) => {
             const inputTier = computeBlueprintTier(findBlueprintByOutputName(c.name));
             html += `<div style="display:flex; justify-content:space-between; align-items:center; background:#030403; padding:4px 6px; border:1px solid #3c4e36; border-radius:2px; margin-bottom:3px;">
-                <span style="font-size:10px; color:#d4c5a9;">${c.qty}x ${c.name} (${c.unit}) <span style="font-size:8px; color:${inputTier === Infinity ? '#ff6b6b' : '#6b826a'};">[${formatBlueprintTier(inputTier)}]</span></span>
+                <span style="font-size:10px; color:#d4c5a9;">${window.escapeHtml(c.qty)}x ${window.escapeHtml(c.name)} (${window.escapeHtml(c.unit)}) <span style="font-size:8px; color:${inputTier === Infinity ? '#ff6b6b' : '#6b826a'};">[${formatBlueprintTier(inputTier)}]</span></span>
                 <button class="layer-del" onclick="window.removeBpCostRow(${idx})" style="padding:1px 5px; font-size:8px;">✕</button>
             </div>`;
         });
@@ -539,7 +539,7 @@ window.approveBlueprint = async function(id) {
             const p = b.output_payload || {};
             const itemName = p.name || b.name;
             const unit = p.unit || 'Units';
-            html += `<option value="${itemName.replace(/"/g, '&quot;')}" data-unit="${unit.replace(/"/g, '&quot;')}">${b.name}</option>`;
+            html += `<option value="${itemName.replace(/"/g, '&quot;')}" data-unit="${unit.replace(/"/g, '&quot;')}">${window.escapeHtml(b.name)}</option>`;
         });
         html += '</optgroup>';
         sel.innerHTML = html;
@@ -932,8 +932,8 @@ window.startVesselManufacturingOrder = async function(vesselId, blueprintId) {
     await db.from('chat_logs').insert({
         sender_id: null, message_type: 'system',
         content: queued
-            ? `🏭 [MANUFACTURING] ${vessel.name} queued "${bp.name}" — every production line is busy; it starts automatically when one frees up (${durationHours.toFixed(1)}h build).`
-            : `🏭 [MANUFACTURING] ${vessel.name} began building "${bp.name}"${discountPct ? ` (${discountPct}% discount applied)` : ''}${deckScale < 1 ? ` (Manufacturing deck at ${Math.round(deckScale * 100)}% — build slowed)` : ''} — ready in ${durationHours.toFixed(1)}h.`
+            ? `🏭 [MANUFACTURING] ${window.escapeHtml(vessel.name)} queued "${window.escapeHtml(bp.name)}" — every production line is busy; it starts automatically when one frees up (${durationHours.toFixed(1)}h build).`
+            : `🏭 [MANUFACTURING] ${window.escapeHtml(vessel.name)} began building "${window.escapeHtml(bp.name)}"${discountPct ? ` (${discountPct}% discount applied)` : ''}${deckScale < 1 ? ` (Manufacturing deck at ${Math.round(deckScale * 100)}% — build slowed)` : ''} — ready in ${durationHours.toFixed(1)}h.`
     });
     loadManufacturingOrders();
 };
@@ -1019,16 +1019,16 @@ window.startColonyManufacturingOrder = async function(colonyId, blueprintId) {
     if (error) { alert('Failed to start build: ' + error.message); return; }
 
     const materialsNote = usedMaterials
-        ? ` Materials drawn from colony storage: ${deductedSnapshot.map(r => `${r.qty}x ${r.name}`).join(', ')}.`
+        ? ` Materials drawn from colony storage: ${deductedSnapshot.map(r => `${r.qty}x ${window.escapeHtml(r.name)}`).join(', ')}.`
         : (colony.has_manufacturing_facility && (bp.resource_cost || []).length > 0
             ? ' Insufficient stored materials — built as time-only instead.'
             : ' Colony builds without stored materials cost time only.');
-    const destinationNote = isInfrastructure ? '' : ` for delivery to ${vessel.name}`;
+    const destinationNote = isInfrastructure ? '' : ` for delivery to ${window.escapeHtml(vessel.name)}`;
     await db.from('chat_logs').insert({
         sender_id: null, message_type: 'system',
         content: queued
-            ? `🏭 [MANUFACTURING] ${colony.name} queued "${bp.name}"${destinationNote} — its production line is busy; it starts automatically when it frees up (${durationHours.toFixed(1)}h build).${materialsNote}`
-            : `🏭 [MANUFACTURING] ${colony.name} began building "${bp.name}"${destinationNote}${discountPct ? ` (${discountPct}% discount applied)` : ''} — ready in ${durationHours.toFixed(1)}h.${materialsNote}`
+            ? `🏭 [MANUFACTURING] ${window.escapeHtml(colony.name)} queued "${window.escapeHtml(bp.name)}"${destinationNote} — its production line is busy; it starts automatically when it frees up (${durationHours.toFixed(1)}h build).${materialsNote}`
+            : `🏭 [MANUFACTURING] ${window.escapeHtml(colony.name)} began building "${window.escapeHtml(bp.name)}"${destinationNote}${discountPct ? ` (${discountPct}% discount applied)` : ''} — ready in ${durationHours.toFixed(1)}h.${materialsNote}`
     });
     loadManufacturingOrders();
 };
@@ -1152,7 +1152,7 @@ window.computeManufacturingPreview = computeManufacturingPreview;
             const vesselSelect = document.getElementById(`colony-deliver-vessel-${colony.id}`);
             const deliveryVessel = vesselSelect ? globalShipMarkersCache.find(m => m.id === vesselSelect.value) : null;
             subtitleEl.innerHTML = deliveryVessel
-                ? `Non-Infrastructure builds deliver to <strong style="color:#d4c5a9;">${deliveryVessel.name}</strong> (the vessel currently selected above). Materials are drawn from colony storage when a Facility is installed and stock allows -- otherwise time-only, never blocked.`
+                ? `Non-Infrastructure builds deliver to <strong style="color:#d4c5a9;">${window.escapeHtml(deliveryVessel.name)}</strong> (the vessel currently selected above). Materials are drawn from colony storage when a Facility is installed and stock allows -- otherwise time-only, never blocked.`
                 : `⚠ No delivery vessel is selected in the Storage/Delivery dropdown above -- pick one first for any non-Infrastructure build. Materials are drawn from colony storage when a Facility is installed and stock allows -- otherwise time-only, never blocked.`;
         }
 
@@ -1170,8 +1170,8 @@ window.computeManufacturingPreview = computeManufacturingPreview;
             const costText = preview.costRows.length === 0
                 ? 'No listed resource cost (time only).'
                 : preview.costRows.map(r => {
-                    if (r.sufficient === null) return `${r.qty}x ${r.name}`; // no facility -- have/sufficient not meaningful
-                    return `<span style="color:${r.sufficient ? '#6b826a' : '#ff6b6b'};">${r.qty}x ${r.name} (have ${r.have})</span>`;
+                    if (r.sufficient === null) return `${r.qty}x ${window.escapeHtml(r.name)}`; // no facility -- have/sufficient not meaningful
+                    return `<span style="color:${r.sufficient ? '#6b826a' : '#ff6b6b'};">${r.qty}x ${window.escapeHtml(r.name)} (have ${r.have})</span>`;
                 }).join(', ');
             const tierLine = preview.isInfrastructure
                 ? `Reaches Infrastructure Level ${(bp.output_payload || {}).infrastructure_level || 1}`
@@ -1179,17 +1179,17 @@ window.computeManufacturingPreview = computeManufacturingPreview;
             const rowBlocking = preview.blocking.slice();
             if (preview.needsVessel && missingDeliveryVessel) rowBlocking.push('No delivery vessel selected (pick one in the Storage/Delivery dropdown above).');
             const blockedHtml = rowBlocking.length
-                ? `<p style="margin:4px 0 0 0; font-size:9px; color:#ff6b6b;">✕ ${rowBlocking.join(' &nbsp;·&nbsp; ')}</p>` : '';
+                ? `<p style="margin:4px 0 0 0; font-size:9px; color:#ff6b6b;">✕ ${rowBlocking.map(window.escapeHtml).join(' &nbsp;·&nbsp; ')}</p>` : '';
             const notesHtml = preview.notes.length
-                ? `<p style="margin:4px 0 0 0; font-size:9px; color:#6b826a;">${preview.notes.join(' &nbsp;·&nbsp; ')}</p>` : '';
+                ? `<p style="margin:4px 0 0 0; font-size:9px; color:#6b826a;">${preview.notes.map(window.escapeHtml).join(' &nbsp;·&nbsp; ')}</p>` : '';
             const buildableNow = preview.canBuild && !(preview.needsVessel && missingDeliveryVessel);
             return `
             <div class="note-card" style="border-left: 3px solid ${buildableNow ? '#3c4e36' : '#5a3a3a'}; opacity:${buildableNow ? '1' : '0.75'};">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
                     <div style="flex:1;">
-                        <strong style="color:#c9962f; font-size:12px;">${bp.name}</strong>
+                        <strong style="color:#c9962f; font-size:12px;">${window.escapeHtml(bp.name)}</strong>
                         <span style="font-size:8px; color:#6b826a; margin-left:6px;">${tierLine}</span>
-                        <p style="margin:2px 0 0 0; font-size:10px; color:#d4c5a9;">${bp.description || ''}</p>
+                        <p style="margin:2px 0 0 0; font-size:10px; color:#d4c5a9;">${window.escapeHtml(bp.description || '')}</p>
                         <p style="margin:4px 0 0 0; font-size:9px; color:#6b826a;">Cost: ${costText} &nbsp;·&nbsp; Time: ~${preview.timeHours.toFixed(1)}h${preview.discountPct ? ` (${preview.discountPct}% perk discount applied)` : ''}</p>
                         ${blockedHtml}
                         ${notesHtml}
@@ -1292,7 +1292,7 @@ window.cancelManufacturingOrder = async function(orderId) {
 
     await db.from('chat_logs').insert({
         sender_id: null, message_type: 'system',
-        content: `🚫 [MANUFACTURING] "${order.blueprint_name}" build at ${sourceName} was cancelled.${hasRefund ? ` Refunded: ${order.resource_cost_snapshot.map(r => `${r.qty}x ${r.name}`).join(', ')}.` : (order.source_type === 'vessel' ? ' No refund on record for this build.' : '')}`
+        content: `🚫 [MANUFACTURING] "${window.escapeHtml(order.blueprint_name)}" build at ${window.escapeHtml(sourceName)} was cancelled.${hasRefund ? ` Refunded: ${order.resource_cost_snapshot.map(r => `${r.qty}x ${window.escapeHtml(r.name)}`).join(', ')}.` : (order.source_type === 'vessel' ? ' No refund on record for this build.' : '')}`
     });
     // loadManufacturingOrders re-renders every manufacturing view.
     loadManufacturingOrders();
@@ -1322,7 +1322,7 @@ async function completeManufacturingOrder(order) {
                 ammo: p.ammo, max_ammo: p.max_ammo
             });
             if (arsenalErr) throw new Error('arsenal delivery failed: ' + arsenalErr.message);
-            await window.postSystemLog(`✅ [MANUFACTURING] "${order.blueprint_name}" complete — ${p.name} added to ${charRow.name || 'the crafting character'}'s Arsenal.`);
+            await window.postSystemLog(`✅ [MANUFACTURING] "${window.escapeHtml(order.blueprint_name)}" complete — ${window.escapeHtml(p.name)} added to ${window.escapeHtml(charRow.name || 'the crafting character')}'s Arsenal.`);
         } else if (order.output_type === 'colony_infrastructure') {
             // Raises the building colony's level (vessel_id is null on these
             // orders). Never lowers it; the order is consumed either way.
@@ -1334,7 +1334,7 @@ async function completeManufacturingOrder(order) {
             const { error: infraErr } = await db.from('colonies').update({ infrastructure_level: newLevel }).eq('id', colony.id);
             if (infraErr) throw new Error('infrastructure delivery failed: ' + infraErr.message);
             colony.infrastructure_level = newLevel;
-            await window.postSystemLog(`✅ [MANUFACTURING] "${order.blueprint_name}" complete — ${colony.name}'s Infrastructure reached Level ${newLevel}.`);
+            await window.postSystemLog(`✅ [MANUFACTURING] "${window.escapeHtml(order.blueprint_name)}" complete — ${window.escapeHtml(colony.name)}'s Infrastructure reached Level ${newLevel}.`);
             if (typeof window.renderColoniesPanel === 'function') window.renderColoniesPanel();
         } else {
             const vessel = globalShipMarkersCache.find(m => m.id === order.vessel_id);
@@ -1348,7 +1348,7 @@ async function completeManufacturingOrder(order) {
             if (cargoErr) throw new Error('cargo delivery failed: ' + cargoErr.message);
             vessel.cargo_inventory = cargo;
             const bucketLabel = bucket === 'perishables' ? 'perishables' : (bucket === 'misc' ? 'misc cargo' : 'expendables');
-            await window.postSystemLog(`✅ [MANUFACTURING] "${order.blueprint_name}" complete — ${p.qty || 0}x ${p.name} delivered to ${vessel.name}'s ${bucketLabel} hold.`);
+            await window.postSystemLog(`✅ [MANUFACTURING] "${window.escapeHtml(order.blueprint_name)}" complete — ${p.qty || 0}x ${window.escapeHtml(p.name)} delivered to ${window.escapeHtml(vessel.name)}'s ${bucketLabel} hold.`);
         }
         return true;
     } catch (err) {
@@ -1363,7 +1363,7 @@ async function startQueuedOrder(order, atHours) {
     const { data, error } = await db.from('manufacturing_orders').update({ status: 'in_progress', started_at_hours: atHours }).eq('id', order.id).eq('status', 'queued').select();
     if (error || !data || !data.length) return false;
     Object.assign(order, { status: 'in_progress', started_at_hours: atHours });
-    try { await window.postSystemLog(`🏭 [MANUFACTURING] A production line freed up — "${order.blueprint_name}" started (${(order.duration_hours || 0).toFixed(1)}h).`); } catch (e) { console.error('manufacturing.js: posting the production-line message failed', e); }
+    try { await window.postSystemLog(`🏭 [MANUFACTURING] A production line freed up — "${window.escapeHtml(order.blueprint_name)}" started (${(order.duration_hours || 0).toFixed(1)}h).`); } catch (e) { console.error('manufacturing.js: posting the production-line message failed', e); }
     return true;
 }
 // Runs every source's lines forward to `newHours`: finishes due orders in
