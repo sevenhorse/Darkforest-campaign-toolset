@@ -108,6 +108,7 @@ function apply() {
     borrow(byId('dm-scratchpad-toggle-btn'), byId('gc-term'));
     borrow(byId('session-mark-btn'), byId('gc-term'));
     borrow(byId('dread-btn'), byId('gc-term'));
+    borrow(byId('cutscene-btn'), byId('gc-term'));
     borrow(byId('heat-chip'), byId('gc-clock')); // a small line under the clock: adds no width to the bar
     const audio = byId('audio-controls-toggle-btn');
     borrow(audio ? audio.parentNode : null, byId('gc-audio'));

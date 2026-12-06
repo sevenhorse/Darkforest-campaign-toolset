@@ -475,7 +475,7 @@ window.handleMediaPickerUpload = async function(prefix, input) {
 // to force stale browsers to reload: bump it on every deploy that changes how
 // data is stored, then (once live) raise min_client_build to match, so older
 // cached copies show a "reload" banner instead of writing incompatible data.
-window.DARKFOREST_BUILD = '2026-12-05.03';
+window.DARKFOREST_BUILD = '2026-12-06.01';
 window.appSettingsCache = {};
 window.isFeatureOn = function(key) {
     const row = window.appSettingsCache[key];
@@ -950,6 +950,8 @@ async function fetchUserProfile(user) {
     // FOW reset sync: picks up any pending fow_reset_state epoch bump and
     // subscribes for live ones.
     if (typeof window.initFowResetSync === 'function') window.initFowResetSync();
+    // Cutscene broadcast (js/cutscenes.js): server clock, live state, catalog.
+    if (typeof window.initCutscenes === 'function') window.initCutscenes();
     // Start the ambient music bed now: its tracks need signed URLs from a
     // private bucket, which only work once logged in.
     if (window.AudioEngine && !window.AudioEngine.isMuted()) window.AudioEngine.startAmbient();
@@ -1299,6 +1301,9 @@ function initPresenceChannel(userProfile) {
     }).on('broadcast', { event: 'dread' }, ({ payload }) => {
         // DREAD effects from the DM (js/dread.js): nothing is stored, this is the only path.
         if (typeof window.dreadReceive === 'function') window.dreadReceive(payload);
+    }).on('broadcast', { event: 'cutscene' }, ({ payload }) => {
+        // Cutscene ready reports (players -> DM) and "report again" (DM -> players), js/cutscenes.js.
+        if (typeof window.cutsceneReceive === 'function') window.cutsceneReceive(payload);
     }).subscribe(async (status) => {
         if (status === 'SUBSCRIBED') { presenceRetry = 0; await trackMyPresence(); }
         // The server closed the channel (rate limit, network drop, server restart): rejoin after a
@@ -1701,7 +1706,8 @@ window.FULL_BACKUP_TABLE_GROUPS = [
     ['ship_markers', 'system_hazards',
      'codex_links', 'codex_dm_notes', // children of codex_entries; RLS DM only
      'session_timeline', // DM marks; references profiles + codex_entries
-     'heat_log'], // heat gauge entries (js/heat-gauge.js); created_by references profiles
+     'heat_log', // heat gauge entries (js/heat-gauge.js); created_by references profiles
+     'cutscenes'], // cutscene catalog (js/cutscenes.js); the video files themselves live in the storage bucket
     // battle_tokens / battle_events (undo log) / battle_reinforcements are children of battle_encounters.
     // scene_tokens are children of scene_maps.
     // deck_tokens are children of deck_fights.
@@ -1715,7 +1721,8 @@ window.FULL_BACKUP_SKIPPED_TABLES = {
     celestial_bodies: 'abandoned (planets live in star_systems.custom_bodies)',
     stations: 'abandoned',
     explored_sectors: 'abandoned',
-    campaign_codex: 'abandoned (replaced by codex_entries)'
+    campaign_codex: 'abandoned (replaced by codex_entries)',
+    cutscene_playback: 'one row of live state (what is playing right now); nothing worth restoring'
 };
 // Primary key column per table (default 'id'). For a composite key any one
 // NOT NULL key column works (the wipe only needs "every row"). The wipe step deletes every

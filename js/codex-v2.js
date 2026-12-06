@@ -55,9 +55,12 @@ const CATS = [
     // Session recaps ("Previously on Task Force Black"), split out of Documents (DM request 2026-12-01).
     { key: 'recaps', tab: 'RECAPS', title: 'SESSION RECAPS', icon: '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>' },
     // DM's own planning notes: the tab only exists for the DM (entries stay is_hidden as well).
+    // Cutscene replay library (js/cutscenes.js, switch 'cutscenes', 2026-12-06): not codex entries.
+    { key: 'cutscenes', tab: 'CUTSCENES', title: 'CUTSCENES', gate: () => typeof window.cutscenesOn === 'function' && window.cutscenesOn() && typeof window.renderCutsceneLibrary === 'function', icon: '<rect x="3" y="6" width="18" height="13"></rect><path d="M3 6l3-3h4l-3 3M10 6l3-3h4l-3 3"></path><path d="M10 10v6l5-3z"></path>' },
     { key: 'prep', tab: 'SESSION PREP', title: 'SESSION PREP (DM ONLY)', dmOnly: true, icon: '<rect x="5" y="4" width="14" height="17"></rect><path d="M9 4V2h6v2"></path><path d="M8 10h8M8 14h8M8 18h5"></path>' }
 ];
-const catsForMe = () => CATS.filter(c => !c.dmOnly || isDm());
+const catsForMe = () => CATS.filter(c => (!c.dmOnly || isDm()) && (!c.gate || c.gate()));
+const tabCount = (key) => key === 'cutscenes' ? window.cutsceneLibrary().length : entriesFor(key).length;
 const S = window.__cx2 = window.__cx2 || { selected: {}, view: 'list', editing: false, editTab: 'write', charts: [], pendingSelect: null, links: [], notes: {}, notesEditing: null, notesDraft: '', reads: null };
 const esc = (v) => window.escapeHtml(v == null ? '' : String(v));
 const isDm = () => typeof currentUserRole !== 'undefined' && currentUserRole === 'dm';
@@ -268,10 +271,16 @@ function renderV2() {
 
     document.getElementById('cx2-tabs').innerHTML = catsForMe().map(c => {
         const on = c.key === cat;
-        const fresh = badgesOn() ? entriesFor(c.key).filter(isUnread).length : 0;
-        return `<button type="button" role="tab" aria-selected="${on}" class="cx2-tab${on ? ' on' : ''}" onclick="window.cx2Category('${c.key}')">${svg(c.icon)}<span>${c.tab}</span><b>${entriesFor(c.key).length}</b>${fresh ? `<i class="cx2-newcount" title="${fresh} new">${fresh} NEW</i>` : ''}</button>`;
+        const fresh = badgesOn() && c.key !== 'cutscenes' ? entriesFor(c.key).filter(isUnread).length : 0;
+        return `<button type="button" role="tab" aria-selected="${on}" class="cx2-tab${on ? ' on' : ''}" onclick="window.cx2Category('${c.key}')">${svg(c.icon)}<span>${c.tab}</span><b>${tabCount(c.key)}</b>${fresh ? `<i class="cx2-newcount" title="${fresh} new">${fresh} NEW</i>` : ''}</button>`;
     }).join('');
 
+    if (cat === 'cutscenes') {
+        document.getElementById('cx2-new').style.display = 'none';
+        root.classList.toggle('cx2-reading', S.view === 'read');
+        window.renderCutsceneLibrary(document.getElementById('cx2-list'), document.getElementById('cx2-reader'));
+        return;
+    }
     const list = entriesFor(cat);
     if (S.pendingSelect) {
         const hit = list.find(e => e.title === S.pendingSelect.title && (!S.pendingSelect.id || e.id === S.pendingSelect.id)) || list.find(e => e.title === S.pendingSelect.title);
@@ -418,6 +427,15 @@ window.cx2Category = async function (cat) {
     if (!(await leaveEditor())) return;
     S.view = 'list';
     window.switchCodexCategory(cat);
+    // RLS never sends a player the event for a scene being pulled: re-read on entry.
+    if (cat === 'cutscenes' && typeof window.cutsceneLibraryReload === 'function') window.cutsceneLibraryReload();
+};
+// js/cutscenes.js calls this when the catalog changes or a scene is picked.
+window.cx2RefreshIfCutscenes = function (read) {
+    const panel = document.getElementById('term-panel-codex');
+    if (!window.codexRestyleOn() || !panel || !panel.classList.contains('cx2-on') || S.editing) return;
+    if (read) S.view = 'read'; // phones: picking a scene opens the reader, like an entry
+    renderV2(); // rare (a scene added, released or pulled): also refreshes the tab count
 };
 window.cx2Select = async function (id) {
     if (!(await leaveEditor())) return;
