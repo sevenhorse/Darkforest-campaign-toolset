@@ -272,7 +272,7 @@ async function applyPlayback() {
         if (url && v.getAttribute('src') !== url) { v.setAttribute('src', url); try { v.load(); } catch (e) { /* jsdom */ } }
         const poster = pb.poster_path ? await signedUrl(pb.poster_path) : null;
         if (poster) v.setAttribute('poster', poster); else v.removeAttribute('poster');
-        if (!v.__csMeta) { v.__csMeta = true; v.addEventListener('loadedmetadata', () => applyPlayback()); }
+        if (!v.__csMeta) { v.__csMeta = true; v.addEventListener('loadedmetadata', () => { healDuration(v); applyPlayback(); }); }
     }
     o.classList.add('cs-on');
     o.classList.toggle('cs-mini', isDm() && C.mini);
@@ -295,6 +295,24 @@ async function applyPlayback() {
     sendAck(myState());
 }
 window.cutsceneApply = applyPlayback;
+/* The stored length decides when the DM's browser auto-stops a scene, so a
+   longer cut uploaded under the same file name used to get chopped (2026-12-21:
+   a 2:23.6 re-render still had the old 1:46 stored). When the DM's browser loads
+   the video it trusts the file: if the real length differs by more than half a
+   second it rewrites the catalog row and the live row. */
+async function healDuration(v) {
+    const pb = C.pb, real = v && isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null;
+    if (!isDm() || !pb || !pb.cutscene_id || !real) return;
+    if (Math.abs(real - (Number(pb.duration_s) || 0)) <= 0.5) return;
+    const d = dbc(); if (!d) return;
+    const a = await d.from('cutscenes').update({ duration_s: real }).eq('id', pb.cutscene_id);
+    const b = await d.from('cutscene_playback').update({ duration_s: real }).eq('id', 1);
+    if (a.error || b.error) { console.warn('cutscenes: could not correct the stored length', a.error || b.error); return; }
+    C.pb = Object.assign({}, C.pb, { duration_s: real });
+    const c = C.catalog.find(x => x.id === pb.cutscene_id); if (c) c.duration_s = real;
+    renderBox(); renderStrip();
+}
+window.cutsceneHealDuration = healDuration;
 function driftCheck() {
     const v = C.video, P = window.cutscenePosition(C.pb, serverNow());
     if (!v || P.mode !== 'play') { clearInterval(C.drift); C.drift = null; return; }
