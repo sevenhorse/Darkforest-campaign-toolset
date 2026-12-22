@@ -184,7 +184,7 @@ window.renderSalvagePanel = function() {
         return;
     }
     const myShips = globalShipMarkersCache.filter(m => !m.is_strike_craft && window.vesselHasOwner(m, currentUserId));
-    const shipOptionsHtml = myShips.map(m => `<option value="${m.id}">${m.name}</option>`).join('') || '<option value="">-- No vessels --</option>';
+    const shipOptionsHtml = myShips.map(m => `<option value="${m.id}">${window.escapeHtml(m.name)}</option>`).join('') || '<option value="">-- No vessels --</option>';
 
     container.innerHTML = records.map(rec => {
         const posLabel = `(${Math.round(rec.x)}, ${Math.round(rec.y)})`;
@@ -194,7 +194,7 @@ window.renderSalvagePanel = function() {
             const gatheringShip = globalShipMarkersCache.find(m => m.id === rec.gathering_ship_id);
             return `<div class="note-card" style="padding:6px; background:#030403; border-color:#ffaa00;">
                 <div style="font-size:10px; color:#ffaa00;">⏳ Gathering at ${posLabel}</div>
-                <div style="font-size:9px; color:#d4c5a9;">${gatheringShip ? gatheringShip.name : '(vessel missing)'} recovering ${rec.qty}x ${rec.resource_name} — ready in ~${remainingH}h.</div>
+                <div style="font-size:9px; color:#d4c5a9;">${window.escapeHtml(gatheringShip ? gatheringShip.name : '(vessel missing)')} recovering ${rec.qty}x ${window.escapeHtml(rec.resource_name)} — ready in ~${remainingH}h.</div>
             </div>`;
         }
         // status === 'available'
@@ -205,8 +205,8 @@ window.renderSalvagePanel = function() {
                 <button class="layer-edit" onclick="window.updateSalvageQty('${rec.id}')" style="font-size:8px; padding:2px 6px;">SAVE</button>
             </div>` : '';
         return `<div class="note-card" style="padding:6px; background:#030403; border-color:#c9962f;">
-            <div style="font-size:10px; color:#c9962f;">🛰️ Wreckage at ${posLabel}${rec.source_vessel_name ? ` — from ${rec.source_vessel_name}` : ''}</div>
-            <div style="font-size:9px; color:#d4c5a9;">${rec.qty}x ${rec.resource_name}</div>
+            <div style="font-size:10px; color:#c9962f;">🛰️ Wreckage at ${posLabel}${rec.source_vessel_name ? ` — from ${window.escapeHtml(rec.source_vessel_name)}` : ''}</div>
+            <div style="font-size:9px; color:#d4c5a9;">${rec.qty}x ${window.escapeHtml(rec.resource_name)}</div>
             <div style="display:flex; gap:4px; margin-top:4px; align-items:center;">
                 <label for="salvage-ship-${rec.id}" style="display:none;">Gathering vessel</label>
                 <select id="salvage-ship-${rec.id}" style="flex:1.5; margin:0; font-size:9px; padding:3px;">${shipOptionsHtml}</select>

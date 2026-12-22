@@ -116,18 +116,18 @@ window.renderGearDesignerPanel = window.withAfterHooks('gear-designer-rendered',
                 g.shield_max_bonus ? `<span style="color:#00e1ff;">Shield Max ${g.shield_max_bonus >= 0 ? '+' : ''}${g.shield_max_bonus}</span>` : '',
                 g.dr_bonus ? `<span style="color:#c9962f;">DR ${g.dr_bonus >= 0 ? '+' : ''}${g.dr_bonus}</span>` : '',
                 g.injury_max_bonus ? `<span style="color:#ff6b6b;">Injury Max ${g.injury_max_bonus >= 0 ? '+' : ''}${g.injury_max_bonus}</span>` : '',
-                (g.effects || []).map(e => `${e.name} ${e.bonus >= 0 ? '+' : ''}${e.bonus}`).join(', ')
+                (g.effects || []).map(e => `${window.escapeHtml(e.name)} ${e.bonus >= 0 ? '+' : ''}${e.bonus}`).join(', ')
               ].filter(Boolean).join(' · ') || '<span style="color:#6b826a;">No effects configured.</span>';
         if (g.consumable || g.max_uses) effectsLine += ` <span style="color:#9fe9f5;">· ${g.max_uses ? `${g.max_uses} uses per item` : 'consumable'}</span>`;
         return `
             <div class="note-card" style="border-left: 3px solid ${g.status === 'draft' ? '#ffaa00' : '#00e5a3'};">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start;">
                     <div>
-                        <strong style="color:${g.status === 'draft' ? '#ffaa00' : '#00e5a3'}; font-size:12px;">${g.name}</strong>
+                        <strong style="color:${g.status === 'draft' ? '#ffaa00' : '#00e5a3'}; font-size:12px;">${window.escapeHtml(g.name)}</strong>
                         <span style="font-size:9px; color:#6b826a;"> ${g.status === 'draft' ? '· PENDING REVIEW' : ''}</span>
-                        <div style="font-size:10px; color:#d4c5a9; margin-top:2px;">${g.description || ''}</div>
+                        <div style="font-size:10px; color:#d4c5a9; margin-top:2px;">${window.escapeHtml(g.description || '')}</div>
                         <div style="font-size:9px; margin-top:4px;">${effectsLine}</div>
-                        ${proposer ? `<span class="author-tag">proposed by: ${proposer.username || 'Commander'}</span>` : ''}
+                        ${proposer ? `<span class="author-tag">proposed by: ${window.escapeHtml(proposer.username || 'Commander')}</span>` : ''}
                     </div>
                     <div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; max-width:100px;">
                         ${window.renderReorderArrows(listKey, siblingList, g.id, 'moveGearDefinitionOrder')}
@@ -143,7 +143,7 @@ window.renderGearDesignerPanel = window.withAfterHooks('gear-designer-rendered',
     if (gearDefinitionsList.length === 0) {
         html = '<span style="font-size:10px; color:#6b826a;">No gear defined yet.</span>';
     } else if (searchTerm && pending.length === 0 && approved.length === 0) {
-        html = `<span style="font-size:10px; color:#6b826a;">No gear matches "${searchEl.value.trim()}".</span>`;
+        html = `<span style="font-size:10px; color:#6b826a;">No gear matches "${window.escapeHtml(searchEl.value.trim())}".</span>`;
     } else {
         if (pending.length > 0) {
             html += `<h4 style="color:#ffaa00; font-size:11px; border-bottom:1px solid #ffaa00; padding-bottom:4px; margin-top:0;">Pending Review (${pending.length})</h4>`;
@@ -200,7 +200,7 @@ window.deleteGearDefinition = async function(id) {
         if (workingEffects.length === 0) html = '<span style="font-size:9px; color:#6b826a;">No effects added — leave empty for a flavor-only gear item.</span>';
         workingEffects.forEach((e, idx) => {
             html += `<div style="display:flex; justify-content:space-between; align-items:center; background:#030403; padding:4px 6px; border:1px solid #3c4e36; border-radius:2px; margin-bottom:3px;">
-                <span style="font-size:10px; color:#d4c5a9;">${e.target === 'stat' ? '⚡' : '🔧'} ${e.name} ${e.bonus >= 0 ? '+' : ''}${e.bonus}</span>
+                <span style="font-size:10px; color:#d4c5a9;">${e.target === 'stat' ? '⚡' : '🔧'} ${window.escapeHtml(e.name)} ${e.bonus >= 0 ? '+' : ''}${e.bonus}</span>
                 <button class="layer-del" onclick="window.removeGearEffectRow(${idx})" style="padding:1px 5px; font-size:8px;">✕</button>
             </div>`;
         });

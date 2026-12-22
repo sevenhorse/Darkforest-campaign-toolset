@@ -1227,7 +1227,7 @@ function renderEditor() {
                         : `<div class="bme-group" role="group" aria-label="Tile">${brushes}</div>`}
                 </div>
                 <div class="dpe-wrap"><canvas id="dpe-canvas" width="${p.cols * cell}" height="${p.rows * cell}" style="width:${p.cols * cell}px; height:${p.rows * cell}px;"></canvas></div>
-                <div class="bme-hint" id="dpe-npc-count" style="color:#ffaa00;">${npcSummary(p)}</div>
+                <div class="bme-hint" id="dpe-npc-count" style="color:#ffaa00;">${esc(npcSummary(p))}</div>
                 <div class="bme-hint">${P.tool === 'npc' ? 'NPCS: click a floor square to stage the chosen type there; click a staged NPC to remove it. They all appear when a fight starts on this plan. ' : P.tool === 'room' ? 'ROOM: drag a rectangle — walls round the edge, floor inside (doors and airlocks on the edge are kept). ' : 'PAINT: click or drag to paint the chosen tile; ERASE clears to void. '}Doors start closed in play; walls and closed doors block sight, cover blocks movement only.</div>
             </main>
             <aside class="bme-col bme-right">

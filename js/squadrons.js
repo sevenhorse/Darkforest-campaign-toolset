@@ -397,14 +397,14 @@ window.renderCompactHangarHtml = function(vessel) {
     hangar.forEach((sq, idx) => {
         const dbStats = window.strikeCraftChassis(sq.type);
         html += `<div style="display:flex; justify-content:space-between; align-items:center; padding:2px 0; font-size:9px; color:#d4c5a9;">
-            <span>${sq.name} <span style="color:#6b826a;">${dbStats ? dbStats.label : sq.type} x${window.squadronCountLabel(sq)}</span></span>
+            <span>${window.escapeHtml(sq.name)} <span style="color:#6b826a;">${window.escapeHtml(dbStats ? dbStats.label : sq.type)} x${window.squadronCountLabel(sq)}</span></span>
             <button class="layer-edit" onclick="window.launchSquadron('${vessel.id}', ${idx}, true)" style="padding:2px 8px; font-size:8px; border-color:#00e1ff; color:#00e1ff;">🚀 LAUNCH</button>
         </div>`;
     });
     deployed.forEach((sq, idx) => {
         const dbStats = window.strikeCraftChassis(sq.type);
         html += `<div style="display:flex; justify-content:space-between; align-items:center; padding:2px 0; font-size:9px; color:#ffaa00;">
-            <span>🛫 ${sq.name} <span style="color:#6b826a;">${dbStats ? dbStats.label : sq.type} x${window.squadronCountLabel(sq)} · HP ${sq.hp}/${sq.max_hp}</span></span>
+            <span>🛫 ${window.escapeHtml(sq.name)} <span style="color:#6b826a;">${window.escapeHtml(dbStats ? dbStats.label : sq.type)} x${window.squadronCountLabel(sq)} · HP ${sq.hp}/${sq.max_hp}</span></span>
             <button class="layer-edit" onclick="window.recallSquadron('${vessel.id}', ${idx})" style="padding:2px 8px; font-size:8px; border-color:#00e5a3; color:#00e5a3;">RECALL</button>
         </div>`;
     });
@@ -477,7 +477,7 @@ window.updateSquadronTargetOptions = function(vesselId, sqIdx) {
 
     const prevValue = targetSelect.value;
     let targetOptions = '<option value="">-- Target --</option>';
-    candidates.forEach(m => { targetOptions += `<option value="${m.id}">${m.is_strike_craft ? '🛩️ ' : ''}${m.name}</option>`; });
+    candidates.forEach(m => { targetOptions += `<option value="${m.id}">${m.is_strike_craft ? '🛩️ ' : ''}${window.escapeHtml(m.name)}</option>`; });
     targetSelect.innerHTML = targetOptions;
     if (prevValue && candidates.some(m => m.id === prevValue)) targetSelect.value = prevValue;
 

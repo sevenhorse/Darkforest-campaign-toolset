@@ -63,7 +63,7 @@ window.renderSquadronTypeOptions = function() {
     if (!sel) return;
     const prevVal = sel.value;
     sel.innerHTML = Object.keys(STRIKE_CRAFT_DB).sort((a, b) => (STRIKE_CRAFT_DB[a].label || a).localeCompare(STRIKE_CRAFT_DB[b].label || b))
-        .map(k => `<option value="${k}">${STRIKE_CRAFT_DB[k].label}</option>`).join('');
+        .map(k => `<option value="${k}">${window.escapeHtml(STRIKE_CRAFT_DB[k].label)}</option>`).join('');
     if (prevVal && STRIKE_CRAFT_DB[prevVal]) sel.value = prevVal;
 };
 
@@ -81,14 +81,14 @@ window.renderStrikeCraftDesignerPanel = window.withAfterHooks('strikecraft-desig
     const filtered = term ? source.filter(t => (t.label || '').toLowerCase().includes(term) || (t.key || '').toLowerCase().includes(term)) : source;
 
     if (source.length === 0) { container.innerHTML = '<span style="font-size:10px; color:#6b826a;">No strike craft chassis designed yet.</span>'; return; }
-    if (filtered.length === 0) { container.innerHTML = `<span style="font-size:10px; color:#6b826a;">No chassis match "${searchEl.value.trim()}".</span>`; return; }
+    if (filtered.length === 0) { container.innerHTML = `<span style="font-size:10px; color:#6b826a;">No chassis match "${window.escapeHtml(searchEl.value.trim())}".</span>`; return; }
 
     container.innerHTML = filtered.map(t => `
         <div class="note-card" style="padding:8px; margin-bottom:6px; background:#030403; border-color:#00e1ff;">
             <div style="display:flex; justify-content:space-between; align-items:center;">
                 <div>
-                    <strong style="color:#00e1ff; font-size:12px;">${t.label}</strong>
-                    <div style="font-size:10px; color:#6b826a;">key: ${t.key} &middot; ${t.base_hp} HP &middot; ${(t.weapons || []).length} weapon(s)</div>
+                    <strong style="color:#00e1ff; font-size:12px;">${window.escapeHtml(t.label)}</strong>
+                    <div style="font-size:10px; color:#6b826a;">key: ${window.escapeHtml(t.key)} &middot; ${t.base_hp} HP &middot; ${(t.weapons || []).length} weapon(s)</div>
                 </div>
                 <button class="layer-edit" onclick="window.openStrikeCraftEditor('${t.id}')" style="padding:3px 6px; font-size:9px; border-color:#00e1ff; color:#00e1ff;">OPEN &#9656;</button>
             </div>
@@ -149,8 +149,8 @@ function renderStrikeCraftWeaponCard(w, idx) {
     return `<div class="note-card" style="padding:8px; margin-bottom:6px; background:#030403; border-color:#00e1ff;">
         <div style="display:flex; justify-content:space-between; align-items:flex-start;">
             <div>
-                <strong style="color:#00e1ff; font-size:12px;">${w.name}</strong>${classBadge}${rangeBadge}${cooldownBadge}
-                <div style="font-size:10px; color:#d4c5a9;">${w.dice} ${w.explodes ? '💥' : ''} &middot; <span style="color:${info.color};">${dt}</span> &middot; ${roleLabel}</div>
+                <strong style="color:#00e1ff; font-size:12px;">${window.escapeHtml(w.name)}</strong>${classBadge}${rangeBadge}${cooldownBadge}
+                <div style="font-size:10px; color:#d4c5a9;">${window.escapeHtml(w.dice)} ${w.explodes ? '💥' : ''} &middot; <span style="color:${info.color};">${dt}</span> &middot; ${roleLabel}</div>
             </div>
             <button class="layer-del" onclick="window.removeStrikeCraftWeapon(${idx})" style="padding:4px 8px; font-size:10px;">&#10005;</button>
         </div>
@@ -170,15 +170,15 @@ window.renderStrikeCraftEditorPanel = function() {
     container.innerHTML = `
         <div class="sheet-section" style="border-color:#00e1ff;">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px;">
-                <h3 style="color:#00e1ff; margin:0;">${t.label} <span style="font-size:9px; color:#6b826a; font-weight:normal;">(key: ${t.key})</span></h3>
+                <h3 style="color:#00e1ff; margin:0;">${window.escapeHtml(t.label)} <span style="font-size:9px; color:#6b826a; font-weight:normal;">(key: ${window.escapeHtml(t.key)})</span></h3>
                 <button class="layer-del" onclick="window.deleteStrikeCraftChassisAndClose()" style="padding:4px 10px; font-size:9px;">&#128465; DELETE CHASSIS</button>
             </div>
             <div style="display:grid; grid-template-columns: 2fr 1fr; gap:10px; margin-top:12px;">
-                <div><label for="sc-edit-label" style="font-size:9px; color:#6b826a;">Chassis Name:</label><input type="text" id="sc-edit-label" value="${t.label || ''}" style="border-color:#00e1ff;"></div>
+                <div><label for="sc-edit-label" style="font-size:9px; color:#6b826a;">Chassis Name:</label><input type="text" id="sc-edit-label" value="${window.escapeHtml(t.label || '')}" style="border-color:#00e1ff;"></div>
                 <div><label for="sc-edit-hp" style="font-size:9px; color:#6b826a;">Base HP (per unit):</label><input type="number" id="sc-edit-hp" value="${t.base_hp || 100}" min="1" style="border-color:#00e1ff; text-align:center;"></div>
             </div>
             <div id="sc-media"></div>
-            <p style="font-size:9px; color:#6b826a; margin:6px 0 0;">The key (<code>${t.key}</code>) is set once at creation and never changes, even if you rename this chassis -- it's what already-commissioned squadrons remember it by.</p>
+            <p style="font-size:9px; color:#6b826a; margin:6px 0 0;">The key (<code>${window.escapeHtml(t.key)}</code>) is set once at creation and never changes, even if you rename this chassis -- it's what already-commissioned squadrons remember it by.</p>
             <button class="btn-reveal" onclick="window.saveStrikeCraftIdentity()" style="margin-top:10px; border-color:#00e1ff; color:#00e1ff;">SAVE CHANGES</button>
         </div>
 

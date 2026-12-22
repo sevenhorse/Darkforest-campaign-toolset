@@ -98,17 +98,17 @@ window.renderPerkDesignerPanel = window.withAfterHooks('perk-designer-rendered',
                 p.injury_max_bonus ? `<span style="color:#ff6b6b;">Injury Max ${p.injury_max_bonus >= 0 ? '+' : ''}${p.injury_max_bonus}</span>` : '',
                 p.personal_ap_bonus ? `<span class="pap-field" style="color:#c9962f;">AP ${p.personal_ap_bonus >= 0 ? '+' : ''}${p.personal_ap_bonus}</span>` : '',
                 p.ship_ap_bonus ? `<span class="pap-field" style="color:#c9962f;">Ship AP ${p.ship_ap_bonus >= 0 ? '+' : ''}${p.ship_ap_bonus} (as Commander)</span>` : '',
-                (p.effects || []).map(e => `${e.name} ${e.bonus >= 0 ? '+' : ''}${e.bonus}`).join(', ')
+                (p.effects || []).map(e => `${window.escapeHtml(e.name)} ${e.bonus >= 0 ? '+' : ''}${e.bonus}`).join(', ')
               ].filter(Boolean).join(' · ') || '<span style="color:#6b826a;">No effects configured.</span>';
         return `
             <div class="note-card" style="border-left: 3px solid ${p.status === 'draft' ? '#ffaa00' : '#00e5a3'};">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start;">
                     <div>
-                        <strong style="color:${p.status === 'draft' ? '#ffaa00' : '#00e5a3'}; font-size:12px;">${p.name}</strong>
+                        <strong style="color:${p.status === 'draft' ? '#ffaa00' : '#00e5a3'}; font-size:12px;">${window.escapeHtml(p.name)}</strong>
                         <span style="font-size:9px; color:#6b826a;"> — Section ${p.section} ${p.status === 'draft' ? '· PENDING REVIEW' : ''}</span>
-                        <div style="font-size:10px; color:#d4c5a9; margin-top:2px;">${p.description || ''}</div>
+                        <div style="font-size:10px; color:#d4c5a9; margin-top:2px;">${window.escapeHtml(p.description || '')}</div>
                         <div style="font-size:9px; margin-top:4px;">${effectsLine}</div>
-                        ${proposer ? `<span class="author-tag">proposed by: ${proposer.username || 'Commander'}</span>` : ''}
+                        ${proposer ? `<span class="author-tag">proposed by: ${window.escapeHtml(proposer.username || 'Commander')}</span>` : ''}
                     </div>
                     <div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; max-width:100px;">
                         ${window.renderReorderArrows(listKey, siblingList, p.id, 'movePerkDefinitionOrder')}
@@ -124,7 +124,7 @@ window.renderPerkDesignerPanel = window.withAfterHooks('perk-designer-rendered',
     if (perkDefinitionsList.length === 0) {
         html = '<span style="font-size:10px; color:#6b826a;">No perks defined yet.</span>';
     } else if (searchTerm && pending.length === 0 && approved.length === 0) {
-        html = `<span style="font-size:10px; color:#6b826a;">No perks match "${searchEl.value.trim()}".</span>`;
+        html = `<span style="font-size:10px; color:#6b826a;">No perks match "${window.escapeHtml(searchEl.value.trim())}".</span>`;
     } else {
         if (pending.length > 0) {
             html += `<h4 style="color:#ffaa00; font-size:11px; border-bottom:1px solid #ffaa00; padding-bottom:4px; margin-top:0;">Pending Review (${pending.length})</h4>`;
@@ -187,7 +187,7 @@ window.deletePerkDefinition = async function(id) {
         if (workingEffects.length === 0) html = '<span style="font-size:9px; color:#6b826a;">No effects added — leave empty for a flavor-only perk.</span>';
         workingEffects.forEach((e, idx) => {
             html += `<div style="display:flex; justify-content:space-between; align-items:center; background:#030403; padding:4px 6px; border:1px solid #3c4e36; border-radius:2px; margin-bottom:3px;">
-                <span style="font-size:10px; color:#d4c5a9;">${e.target === 'stat' ? '⚡' : '🔧'} ${e.name} ${e.bonus >= 0 ? '+' : ''}${e.bonus}</span>
+                <span style="font-size:10px; color:#d4c5a9;">${e.target === 'stat' ? '⚡' : '🔧'} ${window.escapeHtml(e.name)} ${e.bonus >= 0 ? '+' : ''}${e.bonus}</span>
                 <button class="layer-del" onclick="window.removePerkEffectRow(${idx})" style="padding:1px 5px; font-size:8px;">✕</button>
             </div>`;
         });

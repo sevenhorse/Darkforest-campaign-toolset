@@ -195,7 +195,7 @@
         container.innerHTML = perks.map(cp => {
             const def = typeof window.findPerkDefinition === 'function' ? window.findPerkDefinition(cp.perk_definition_id) : null;
             return `<div style="display:flex; justify-content:space-between; align-items:center; background:#030403; padding:4px 6px; border:1px solid #3c4e36; border-radius:2px; margin-bottom:3px;">
-                <span style="font-size:10px; color:#d4c5a9;">${def ? def.name : '(unlinked)'} <span style="color:#6b826a; font-size:8px;">Sec.${cp.section}</span></span>
+                <span style="font-size:10px; color:#d4c5a9;">${window.escapeHtml(def ? def.name : '(unlinked)')} <span style="color:#6b826a; font-size:8px;">Sec.${cp.section}</span></span>
                 <button class="layer-del" onclick="window.dmRemoveCharacterPerk('${cp.id}', '${targetProfileId}')" style="padding:1px 5px; font-size:8px;">✕</button>
             </div>`;
         }).join('');
@@ -206,7 +206,7 @@
         const awardable = approved.filter(pk => !heldIds.has(pk.id));
         listEl.innerHTML = awardable.length === 0
             ? '<span style="font-size:9px; color:#6b826a;">No unheld approved perks.</span>'
-            : awardable.map(pk => `<label style="display:flex; align-items:center; gap:4px; font-size:9px; color:#d4c5a9; padding:1px 0; cursor:pointer;"><input type="checkbox" class="dmse-award-perk-check" value="${pk.id}">${pk.name}</label>`).join('');
+            : awardable.map(pk => `<label style="display:flex; align-items:center; gap:4px; font-size:9px; color:#d4c5a9; padding:1px 0; cursor:pointer;"><input type="checkbox" class="dmse-award-perk-check" value="${pk.id}">${window.escapeHtml(pk.name)}</label>`).join('');
     }
 
     window.dmRemoveCharacterPerk = async function(rowId, profileId) {
@@ -250,14 +250,14 @@
             const installed = augments.filter(ca => ca.slot === slot);
             const choices = typeof window.getApprovedAugmentsForSlot === 'function' ? window.getApprovedAugmentsForSlot(slot) : [];
             let pickerOptions = '<option value="">— No catalog augment / narrative only —</option>';
-            choices.forEach(a => { pickerOptions += `<option value="${a.id}">${a.name}${a.augment_type && typeof window.augmentTypeLabel === 'function' ? ` (${window.augmentTypeLabel(a)})` : ''}</option>`; });
+            choices.forEach(a => { pickerOptions += `<option value="${a.id}">${window.escapeHtml(a.name)}${a.augment_type && typeof window.augmentTypeLabel === 'function' ? ` (${window.escapeHtml(window.augmentTypeLabel(a))})` : ''}</option>`; });
 
             let installedHtml = installed.length === 0 ? '<span style="font-size:9px; color:#6b826a;">Nothing installed.</span>' : '';
             installed.forEach(ca => {
                 const def = typeof window.findAugmentDefinition === 'function' ? window.findAugmentDefinition(ca.augment_definition_id) : null;
                 const title = def ? def.name : (ca.notes ? '(uncatalogued)' : 'Unknown');
                 installedHtml += `<div style="background:#030403; padding:4px 6px; border:1px solid #3c4e36; border-radius:2px; margin-bottom:3px; display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
-                    <div style="flex:1;">${def ? `<strong style="color:#00e5a3; font-size:10px;">${def.name}</strong>` : `<strong style="color:#6b826a; font-size:10px;">${title}</strong>`}${ca.notes ? `<div style="font-size:9px; color:#d4c5a9;">${ca.notes}</div>` : ''}</div>
+                    <div style="flex:1;">${def ? `<strong style="color:#00e5a3; font-size:10px;">${window.escapeHtml(def.name)}</strong>` : `<strong style="color:#6b826a; font-size:10px;">${window.escapeHtml(title)}</strong>`}${ca.notes ? `<div style="font-size:9px; color:#d4c5a9;">${window.escapeHtml(ca.notes)}</div>` : ''}</div>
                     <button onclick="window.dmRemoveCharacterAugment('${ca.id}', '${targetProfileId}')" style="width:auto; margin:0; padding:2px 6px; font-size:9px; border-color:#ff6b6b; color:#ff6b6b;">✕</button>
                 </div>`;
             });
@@ -312,7 +312,7 @@
             const def = typeof window.findGearDefinition === 'function' ? window.findGearDefinition(cg.gear_definition_id) : null;
             const title = def ? def.name : (cg.notes ? '(uncatalogued)' : 'Unknown');
             return `<div style="background:#030403; padding:4px 6px; border:1px solid ${cg.equipped ? '#3c4e36' : '#6b826a'}; border-radius:2px; margin-bottom:3px; display:flex; justify-content:space-between; align-items:flex-start; gap:6px; ${cg.equipped ? '' : 'opacity:0.6;'}">
-                <div style="flex:1;">${def ? `<strong style="color:#00e5a3; font-size:10px;">${def.name}</strong>` : `<strong style="color:#6b826a; font-size:10px;">${title}</strong>`}${(cg.qty != null && Number(cg.qty) !== 1) ? ` <span style="font-size:10px; color:#d4c5a9;">×${+Number(cg.qty).toFixed(2)}</span>` : ''}${cg.uses_left != null ? ` <span style="font-size:9px; color:#9fe9f5;">(${cg.uses_left} uses left)</span>` : ''}${!cg.equipped ? '<span style="font-size:8px; color:#6b826a;"> (stowed)</span>' : ''}${cg.notes ? `<div style="font-size:9px; color:#d4c5a9;">${cg.notes}</div>` : ''}</div>
+                <div style="flex:1;">${def ? `<strong style="color:#00e5a3; font-size:10px;">${window.escapeHtml(def.name)}</strong>` : `<strong style="color:#6b826a; font-size:10px;">${window.escapeHtml(title)}</strong>`}${(cg.qty != null && Number(cg.qty) !== 1) ? ` <span style="font-size:10px; color:#d4c5a9;">×${+Number(cg.qty).toFixed(2)}</span>` : ''}${cg.uses_left != null ? ` <span style="font-size:9px; color:#9fe9f5;">(${cg.uses_left} uses left)</span>` : ''}${!cg.equipped ? '<span style="font-size:8px; color:#6b826a;"> (stowed)</span>' : ''}${cg.notes ? `<div style="font-size:9px; color:#d4c5a9;">${window.escapeHtml(cg.notes)}</div>` : ''}</div>
                 <div style="display:flex; gap:3px; flex-shrink:0;">
                     <button onclick="window.dmToggleCharacterGearEquipped('${cg.id}', '${targetProfileId}')" style="width:auto; margin:0; padding:2px 6px; font-size:9px;">${cg.equipped ? 'STOW' : 'EQUIP'}</button>
                     <button onclick="window.dmRemoveCharacterGear('${cg.id}', '${targetProfileId}')" style="width:auto; margin:0; padding:2px 6px; font-size:9px; border-color:#ff6b6b; color:#ff6b6b;">✕</button>
@@ -322,7 +322,7 @@
 
         const picker = document.getElementById('dmse-gear-picker');
         const choices = typeof window.getApprovedGear === 'function' ? window.getApprovedGear() : [];
-        picker.innerHTML = '<option value="">— No catalog gear / narrative only —</option>' + choices.map(g => `<option value="${g.id}">${g.name}</option>`).join('');
+        picker.innerHTML = '<option value="">— No catalog gear / narrative only —</option>' + choices.map(g => `<option value="${g.id}">${window.escapeHtml(g.name)}</option>`).join('');
     }
 
     async function addGear() {
@@ -369,7 +369,7 @@
         container.innerHTML = arsenal.length === 0 ? '<span style="font-size:9px; color:#6b826a;">No weapons/powers.</span>' : arsenal.map(w => {
             let ammoLabel = (w.ammo !== null && w.ammo !== undefined) ? ` (${w.ammo}/${w.max_ammo !== null && w.max_ammo !== undefined ? w.max_ammo : '∞'})` : '';
             return `<div style="display:flex; justify-content:space-between; align-items:center; background:#030403; padding:4px 6px; border:1px solid #3c4e36; border-radius:2px; margin-bottom:3px;">
-                <span style="font-size:10px; color:#d4c5a9;">${w.name} <span style="color:#6b826a;">${w.dice} ${w.modifier}</span>${ammoLabel}</span>
+                <span style="font-size:10px; color:#d4c5a9;">${window.escapeHtml(w.name)} <span style="color:#6b826a;">${window.escapeHtml(w.dice)} ${window.escapeHtml(w.modifier)}</span>${ammoLabel}</span>
                 <div style="display:flex; gap:3px;">
                     <button class="layer-edit" onclick="window.dmLoadArsenalForEdit('${w.id}')" style="padding:1px 5px; font-size:8px;">✎</button>
                     <button class="layer-del" onclick="window.dmDeleteArsenalItem('${w.id}', '${targetProfileId}')" style="padding:1px 5px; font-size:8px;">✕</button>
