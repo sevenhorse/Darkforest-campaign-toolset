@@ -422,15 +422,16 @@ window.renderDmCustomStarsList = function() {
         return;
     }
     if (filtered.length === 0) {
-        container.innerHTML = `<span style="font-size:9px; color:#6b826a;">No custom stars match "${searchEl.value.trim()}".</span>`;
+        container.innerHTML = `<span style="font-size:9px; color:#6b826a;">No custom stars match "${window.escapeHtml(searchEl.value.trim())}".</span>`;
         return;
     }
 
+    const esc = window.escapeHtml;
     container.innerHTML = filtered.map(s => `
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; padding:3px 2px; border-bottom:1px solid #1a2419;">
             <div style="min-width:0;">
-                <strong style="color:#00e5a3; font-size:10px;">${s.type === 'Black Hole' ? '🕳️' : '⭐'} ${s.name}</strong>
-                <div style="font-size:8px; color:#6b826a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${s.luminosity || 'Standard'} · ${s.ownership || 'Unclaimed'}</div>
+                <strong style="color:#00e5a3; font-size:10px;">${s.type === 'Black Hole' ? '🕳️' : '⭐'} ${esc(s.name)}</strong>
+                <div style="font-size:8px; color:#6b826a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(s.luminosity || 'Standard')} · ${esc(s.ownership || 'Unclaimed')}</div>
             </div>
             <button class="btn-reveal" onclick="window.locateCustomStar('${s.id}')" style="width:auto; margin:0; padding:3px 6px; font-size:8px; flex-shrink:0;">🎯 LOCATE</button>
         </div>`).join('');
@@ -468,11 +469,12 @@ window.removeArchitectPlanetRow = function(idx) { architectPlanets.splice(idx, 1
 window.renderArchitectPlanets = function() {
     const cont = document.getElementById('arch-planets-container'); if (!cont) return;
     if (architectPlanets.length === 0) { cont.innerHTML = `<span style="font-size:10px; color:#6b826a;">No custom planets added.</span>`; return; }
+    const esc = window.escapeHtml;
     let html = '';
     architectPlanets.forEach((p, idx) => {
         html += `<div style="background:#030403; border:1px solid #3c4e36; padding:6px; border-radius:2px; font-size:10px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                    <input type="text" value="${p.name}" onchange="architectPlanets[${idx}].name=this.value" style="font-size:10px; padding:2px; width:140px; margin:0;">
+                    <input type="text" value="${esc(p.name)}" onchange="architectPlanets[${idx}].name=this.value" style="font-size:10px; padding:2px; width:140px; margin:0;">
                     <select onchange="architectPlanets[${idx}].type=this.value; architectPlanets[${idx}].color=getPlanetColor(this.value, Math.random); window.renderArchitectPlanets();" style="font-size:10px; margin:0; width:110px;">
                         <option value="Terrestrial" ${p.type==='Terrestrial'?'selected':''}>Terrestrial</option><option value="Gas Giant" ${p.type==='Gas Giant'?'selected':''}>Gas Giant</option>
                         <option value="Ice World" ${p.type==='Ice World'?'selected':''}>Ice World</option><option value="Barren Rock" ${p.type==='Barren Rock'?'selected':''}>Barren Rock</option>
@@ -481,9 +483,9 @@ window.renderArchitectPlanets = function() {
                     <button class="layer-del" onclick="window.removeArchitectPlanetRow(${idx})" style="padding:1px 5px; font-size:9px;">✕</button>
                 </div>
                 <div style="display:flex; gap:6px;">
-                    <input type="text" placeholder="Gravity" value="${p.gravity}" onchange="architectPlanets[${idx}].gravity=this.value" style="font-size:9px; padding:2px; flex:1; margin:0;">
-                    <input type="text" placeholder="Atmosphere" value="${p.atmosphere}" onchange="architectPlanets[${idx}].atmosphere=this.value" style="font-size:9px; padding:2px; flex:1; margin:0;">
-                    <input type="text" placeholder="Resource Scans" value="${p.resources}" onchange="architectPlanets[${idx}].resources=this.value" style="font-size:9px; padding:2px; flex:2; margin:0;">
+                    <input type="text" placeholder="Gravity" value="${esc(p.gravity)}" onchange="architectPlanets[${idx}].gravity=this.value" style="font-size:9px; padding:2px; flex:1; margin:0;">
+                    <input type="text" placeholder="Atmosphere" value="${esc(p.atmosphere)}" onchange="architectPlanets[${idx}].atmosphere=this.value" style="font-size:9px; padding:2px; flex:1; margin:0;">
+                    <input type="text" placeholder="Resource Scans" value="${esc(p.resources)}" onchange="architectPlanets[${idx}].resources=this.value" style="font-size:9px; padding:2px; flex:2; margin:0;">
                 </div></div>`;
     });
     cont.innerHTML = html;
@@ -498,6 +500,7 @@ window.addEditStarPlanetRow = function() { let count = editingStarBodies.length 
 window.removeEditStarPlanetRow = function(idx) { editingStarBodies.splice(idx, 1); window.renderEditStarPlanets(); };
 window.buildEditStarPlanetsHtml = function() {
     if (editingStarBodies.length === 0) { return `<span style="font-size:10px; color:#6b826a;">No custom planets.</span>`; }
+    const esc = window.escapeHtml;
     let html = '';
     editingStarBodies.forEach((p, idx) => {
         // DM decision: removing a row and saving discards its scan override
@@ -506,7 +509,7 @@ window.buildEditStarPlanetsHtml = function() {
         const hasOverride = !!(p.id && window.globalPlanetaryModifiersCache && window.globalPlanetaryModifiersCache[p.id]);
         html += `<div style="background:#030403; border:1px solid #3c4e36; padding:6px; border-radius:2px; font-size:10px; margin-top:4px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                    <input type="text" value="${p.name}" onchange="editingStarBodies[${idx}].name=this.value" style="font-size:10px; padding:2px; width:140px; margin:0;">
+                    <input type="text" value="${esc(p.name)}" onchange="editingStarBodies[${idx}].name=this.value" style="font-size:10px; padding:2px; width:140px; margin:0;">
                     <select onchange="editingStarBodies[${idx}].type=this.value; editingStarBodies[${idx}].color=getPlanetColor(this.value, Math.random); window.renderEditStarPlanets();" style="font-size:10px; margin:0; width:110px;">
                         <option value="Terrestrial" ${p.type==='Terrestrial'?'selected':''}>Terrestrial</option><option value="Gas Giant" ${p.type==='Gas Giant'?'selected':''}>Gas Giant</option>
                         <option value="Ice World" ${p.type==='Ice World'?'selected':''}>Ice World</option><option value="Barren Rock" ${p.type==='Barren Rock'?'selected':''}>Barren Rock</option>
@@ -515,9 +518,9 @@ window.buildEditStarPlanetsHtml = function() {
                     <button class="layer-del" onclick="window.removeEditStarPlanetRow(${idx})" style="padding:1px 5px; font-size:9px;">✕</button>
                 </div>
                 <div style="display:flex; gap:6px;">
-                    <input type="text" placeholder="Gravity" value="${p.gravity}" onchange="editingStarBodies[${idx}].gravity=this.value" style="font-size:9px; padding:2px; flex:1; margin:0;">
-                    <input type="text" placeholder="Atmosphere" value="${p.atmosphere}" onchange="editingStarBodies[${idx}].atmosphere=this.value" style="font-size:9px; padding:2px; flex:1; margin:0;">
-                    <input type="text" placeholder="Resource Scans" value="${p.resources}" onchange="editingStarBodies[${idx}].resources=this.value" style="font-size:9px; padding:2px; flex:2; margin:0;">
+                    <input type="text" placeholder="Gravity" value="${esc(p.gravity)}" onchange="editingStarBodies[${idx}].gravity=this.value" style="font-size:9px; padding:2px; flex:1; margin:0;">
+                    <input type="text" placeholder="Atmosphere" value="${esc(p.atmosphere)}" onchange="editingStarBodies[${idx}].atmosphere=this.value" style="font-size:9px; padding:2px; flex:1; margin:0;">
+                    <input type="text" placeholder="Resource Scans" value="${esc(p.resources)}" onchange="editingStarBodies[${idx}].resources=this.value" style="font-size:9px; padding:2px; flex:2; margin:0;">
                 </div>${hasOverride ? `<div style="font-size:8px; color:#ffaa00; margin-top:3px;">⚠ has a saved scan override — removing this row and saving will discard it</div>` : ''}</div>`;
     });
     return html;
@@ -1110,7 +1113,7 @@ window.handleGlobalSearchInput = function(query) {
     if (results.length === 0) {
         dropdown.innerHTML = '<div class="search-result-item" style="cursor:default; color:#6b826a;">No matches</div>';
     } else {
-        dropdown.innerHTML = results.map((r, idx) => `<div class="search-result-item" onclick="window.selectGlobalSearchResult(${idx})">${r.data.name} <span style="color:#6b826a; font-size:9px;">[${r.type.toUpperCase()}]</span></div>`).join('');
+        dropdown.innerHTML = results.map((r, idx) => `<div class="search-result-item" onclick="window.selectGlobalSearchResult(${idx})">${window.escapeHtml(r.data.name)} <span style="color:#6b826a; font-size:9px;">[${r.type.toUpperCase()}]</span></div>`).join('');
     }
     dropdown.style.display = 'block';
 };
@@ -1795,6 +1798,7 @@ window.initGalaxyEngine = function() {
     // HUD TELEMETRY RENDERER
     window.renderHUDTelemetry = function() {
         const content = document.getElementById('hud-content'); if (!content) return;
+        const esc = window.escapeHtml;
 
         // Mobile: on a new selection, flag a dot on the nav menu button
         // rather than force-opening the drawer over the map.
@@ -1810,14 +1814,14 @@ window.initGalaxyEngine = function() {
         if (window.activeHudTab === 'bookmarks') {
             let html = '<div style="font-size:11px;"><h4 style="margin:0 0 8px 0; color:#00e5a3;">Saved Bookmarks</h4>';
             if (bookmarkedTargets.length === 0) { html += '<span style="color:#6b826a; font-size:10px;">No saved bookmarks. Click bookmark on any target telemetry.</span>'; } 
-            else { bookmarkedTargets.forEach((b, idx) => { html += `<div class="note-card" style="display:flex; justify-content:space-between; align-items:center; padding:6px; margin-bottom:4px;"><div><strong style="color:#00e5a3;">${b.data.name}</strong><br><span style="font-size:9px; color:#6b826a;">Type: ${b.type}</span></div><div style="display:flex; gap:4px;"><button class="layer-edit" onclick="window.jumpToBookmark(${idx})" style="font-size:9px; padding:2px 6px;">Jump</button><button class="layer-edit" onclick="window.shareBookmarkToChat('${b.data.name}', '${b.type}')" style="font-size:9px; padding:2px 6px;">Share</button><button class="layer-del" onclick="window.deleteBookmark(${idx})" style="font-size:9px; padding:2px 6px;">✕</button></div></div>`; }); }
+            else { bookmarkedTargets.forEach((b, idx) => { html += `<div class="note-card" style="display:flex; justify-content:space-between; align-items:center; padding:6px; margin-bottom:4px;"><div><strong style="color:#00e5a3;">${esc(b.data.name)}</strong><br><span style="font-size:9px; color:#6b826a;">Type: ${esc(b.type)}</span></div><div style="display:flex; gap:4px;"><button class="layer-edit" onclick="window.jumpToBookmark(${idx})" style="font-size:9px; padding:2px 6px;">Jump</button><button class="layer-edit" onclick="window.shareBookmarkToChat(${esc(JSON.stringify(String(b.data.name)))}, ${esc(JSON.stringify(String(b.type)))})" style="font-size:9px; padding:2px 6px;">Share</button><button class="layer-del" onclick="window.deleteBookmark(${idx})" style="font-size:9px; padding:2px 6px;">✕</button></div></div>`; }); }
             html += '</div>'; content.innerHTML = html; return;
         }
 
         if (window.activeHudTab === 'recents') {
             let html = '<div style="font-size:11px;"><h4 style="margin:0 0 8px 0; color:#00e5a3;">Recent Navigation Targets</h4>';
             if (recentTargets.length === 0) { html += '<span style="color:#6b826a; font-size:10px;">No recent targets.</span>'; } 
-            else { recentTargets.forEach((r, idx) => { html += `<div class="note-card" style="display:flex; justify-content:space-between; align-items:center; padding:6px; margin-bottom:4px;"><div><strong style="color:#00e5a3;">${r.data.name}</strong><br><span style="font-size:9px; color:#6b826a;">Type: ${r.type}</span></div><button class="layer-edit" onclick="window.jumpToRecent(${idx})" style="font-size:9px; padding:2px 6px;">Jump</button></div>`; }); }
+            else { recentTargets.forEach((r, idx) => { html += `<div class="note-card" style="display:flex; justify-content:space-between; align-items:center; padding:6px; margin-bottom:4px;"><div><strong style="color:#00e5a3;">${esc(r.data.name)}</strong><br><span style="font-size:9px; color:#6b826a;">Type: ${esc(r.type)}</span></div><button class="layer-edit" onclick="window.jumpToRecent(${idx})" style="font-size:9px; padding:2px 6px;">Jump</button></div>`; }); }
             html += '</div>'; content.innerHTML = html; return;
         }
 
@@ -1838,7 +1842,7 @@ window.initGalaxyEngine = function() {
             const personalLabelBox = `<div style="background:#040605; border:1px solid #3c4e36; padding:6px; margin-top:8px; border-radius:2px;">
                 <span style="font-size:9px; color:#6b826a;">📝 Personal Label (only you see this):</span>
                 <div style="display:flex; gap:4px; margin-top:4px;">
-                    <input type="text" id="personal-label-system-${s.id}" value="${myPersonalSystemLabel}" placeholder="${s.name}" style="flex:1; font-size:10px; margin:0;">
+                    <input type="text" id="personal-label-system-${s.id}" value="${esc(myPersonalSystemLabel)}" placeholder="${esc(s.name)}" style="flex:1; font-size:10px; margin:0;">
                     <button class="btn-reveal" onclick="window.savePersonalLabel('system', '${s.id}', document.getElementById('personal-label-system-${s.id}').value)" style="width:auto; padding:4px 8px; font-size:9px; margin:0;" title="Leave blank and click SET to clear your personal label">SET</button>
                 </div>
             </div>`;
@@ -1849,8 +1853,8 @@ window.initGalaxyEngine = function() {
             // after a Territory Apply.
             if (currentUserRole === 'dm') {
                 const ownershipControlFields = `
-                    <label style="font-size:9px; color:#6b826a; display:block; margin-top:4px;">Ownership:</label><input type="text" id="edit-star-ownership" value="${s.ownership || 'Unclaimed'}" style="font-size:10px; margin:2px 0;">
-                    <label style="font-size:9px; color:#6b826a; display:block;">Control:</label><input type="text" id="edit-star-control" value="${s.control || 'None'}" style="font-size:10px; margin:2px 0;">`;
+                    <label style="font-size:9px; color:#6b826a; display:block; margin-top:4px;">Ownership:</label><input type="text" id="edit-star-ownership" value="${esc(s.ownership || 'Unclaimed')}" style="font-size:10px; margin:2px 0;">
+                    <label style="font-size:9px; color:#6b826a; display:block;">Control:</label><input type="text" id="edit-star-control" value="${esc(s.control || 'None')}" style="font-size:10px; margin:2px 0;">`;
                 if (s.isCustom) {
                     // editingStarBodies re-derives from s.custom_bodies only
                     // when the selected star changes, so re-renders keep typing.
@@ -1860,9 +1864,9 @@ window.initGalaxyEngine = function() {
                     }
                     dmEditorBox = `<div style="background:#040605; border:1px solid #ff3366; padding:8px; margin-top:8px; border-radius:2px;">
                         <span style="font-size:9px; color:#ff6b6b; font-weight:bold;">🛠️ OVERSEER STAR EDITOR</span>
-                        <label style="font-size:9px; color:#6b826a; display:block; margin-top:4px;">Name:</label><input type="text" id="edit-star-name" value="${s.name}" style="font-size:10px; margin:2px 0;">
+                        <label style="font-size:9px; color:#6b826a; display:block; margin-top:4px;">Name:</label><input type="text" id="edit-star-name" value="${esc(s.name)}" style="font-size:10px; margin:2px 0;">
                         ${ownershipControlFields}
-                        <div style="display:flex; gap:6px;"><div style="flex:1;"><label style="font-size:9px; color:#6b826a;">Class:</label><select id="edit-star-luminosity" style="font-size:9px; margin:2px 0;"><option value="Class G (Yellow)" ${s.luminosity==='Class G (Yellow)'?'selected':''}>Class G</option><option value="Class M (Red Dwarf)" ${s.luminosity==='Class M (Red Dwarf)'?'selected':''}>Class M</option><option value="Class O (Blue Giant)" ${s.luminosity==='Class O (Blue Giant)'?'selected':''}>Class O</option><option value="Black Hole" ${s.luminosity==='Black Hole'?'selected':''}>Black Hole</option><option value="Hidden Anomaly" ${s.luminosity==='Hidden Anomaly'?'selected':''}>Hidden Anomaly</option></select></div><div style="flex:1;"><label style="font-size:9px; color:#6b826a;">Tier:</label><input type="number" id="edit-star-tier" value="${s.industry_tier || 0}" style="font-size:10px; margin:2px 0;"></div></div>
+                        <div style="display:flex; gap:6px;"><div style="flex:1;"><label style="font-size:9px; color:#6b826a;">Class:</label><select id="edit-star-luminosity" style="font-size:9px; margin:2px 0;"><option value="Class G (Yellow)" ${s.luminosity==='Class G (Yellow)'?'selected':''}>Class G</option><option value="Class M (Red Dwarf)" ${s.luminosity==='Class M (Red Dwarf)'?'selected':''}>Class M</option><option value="Class O (Blue Giant)" ${s.luminosity==='Class O (Blue Giant)'?'selected':''}>Class O</option><option value="Black Hole" ${s.luminosity==='Black Hole'?'selected':''}>Black Hole</option><option value="Hidden Anomaly" ${s.luminosity==='Hidden Anomaly'?'selected':''}>Hidden Anomaly</option></select></div><div style="flex:1;"><label style="font-size:9px; color:#6b826a;">Tier:</label><input type="number" id="edit-star-tier" value="${esc(s.industry_tier || 0)}" style="font-size:10px; margin:2px 0;"></div></div>
                         <div style="display:flex; gap:6px; margin-top:4px;"><div style="flex:1;"><label style="font-size:9px; color:#6b826a;">Multiplicity:</label><select id="edit-star-multi" style="font-size:9px; margin:2px 0;"><option value="Single" ${(s.multiType||'Single')==='Single'?'selected':''}>Single Star</option><option value="Binary" ${s.multiType==='Binary'?'selected':''}>Binary Stars</option><option value="Trinary" ${s.multiType==='Trinary'?'selected':''}>Trinary Stars</option></select></div><div style="flex:1;"><label style="font-size:9px; color:#6b826a;">Hazard:</label><select id="edit-star-hazard" style="font-size:9px; margin:2px 0; background:#0a1410; color:#ffaa00; border-color:#ffaa00;"><option value="None" ${(s.hazard||'None')==='None'?'selected':''}>Clear Sector (No Hazards)</option><option value="Nebula" ${s.hazard==='Nebula'?'selected':''}>Dense Nebula (Shields Offline / EMCON)</option><option value="Pulsar" ${s.hazard==='Pulsar'?'selected':''}>Pulsar Radiation (Double Weapon Overheat)</option><option value="Gravity Well" ${s.hazard==='Gravity Well'?'selected':''}>High Gravity Accretion (2x FTL Fuel Cost)</option></select></div></div>
                         <div style="margin-top:6px; border-top:1px solid #3c4e36; padding-top:6px;"><div style="display:flex; justify-content:space-between; align-items:center;"><span style="font-size:10px; color:#00e5a3; font-weight:bold;">Planet Manifest</span><button class="btn-reveal" onclick="window.addEditStarPlanetRow()" style="font-size:9px; padding:2px 8px; width:auto; margin:0;">+ ADD PLANET</button></div><div id="edit-star-planets-container">${window.buildEditStarPlanetsHtml()}</div></div>
                         <button class="btn-reveal" onclick="window.saveDMStarProperties('${s.id}')" style="font-size:9px; padding:6px; margin-top:6px; width:100%;">SAVE SYSTEM</button>
@@ -1879,28 +1883,28 @@ window.initGalaxyEngine = function() {
                 content.innerHTML = `<div style="font-size: 11px;">${lockStatusHtml}<br><strong style="color: #6b826a; font-size: 13px;">[UNKNOWN CONTACT]</strong><br><span style="color: #6b826a;">Coordinates:</span> X: ${Math.round(s.x)}, Y: ${Math.round(s.y)}<br><span style="color: #ff3333; font-size:9px; margin-top:6px; display:block;">⚠ OUT OF SENSOR RANGE</span><div style="display:flex; gap:6px;">${isLocked ? lockBtn : ''} ${bookmarkBtn}</div>${dmEditorBox}</div>`;
             } else if (fowTier === 2) {
                 let bodies = window.getSystemBodies(s).length; let dradisBtn = `<button class="btn-deploy" onclick="window.executeDradisScan('${s.id}')" style="font-size:9px; padding:6px; margin-top:6px; width:100%;">📡 EXECUTE DRADIS SCAN (EST: ${2 + bodies} HRS)</button>`;
-                content.innerHTML = `<div style="font-size: 11px;">${lockStatusHtml}<br><strong style="color: #ffaa00; font-size: 13px;">${s.type === 'Black Hole' ? '🕳️' : '⭐'} ${window.getDisplaySystemName(s)}</strong><br><span style="color: #6b826a;">Class:</span> ${s.luminosity || 'Standard'} (${s.multiType || 'Single'})<br><span style="color: #6b826a;">Orbital Bodies Detected:</span> ${bodies}<br><span style="color: #ffaa00; font-size:9px; margin-top:6px; display:block;">⚠ AWAITING DEEP SCAN FOR SURFACE TELEMETRY</span>${dradisBtn}<div style="display:flex; gap:6px;">${isLocked ? lockBtn : ''} ${bookmarkBtn}</div>${dmEditorBox}${personalLabelBox}</div>`;
+                content.innerHTML = `<div style="font-size: 11px;">${lockStatusHtml}<br><strong style="color: #ffaa00; font-size: 13px;">${s.type === 'Black Hole' ? '🕳️' : '⭐'} ${esc(window.getDisplaySystemName(s))}</strong><br><span style="color: #6b826a;">Class:</span> ${esc(s.luminosity || 'Standard')} (${esc(s.multiType || 'Single')})<br><span style="color: #6b826a;">Orbital Bodies Detected:</span> ${bodies}<br><span style="color: #ffaa00; font-size:9px; margin-top:6px; display:block;">⚠ AWAITING DEEP SCAN FOR SURFACE TELEMETRY</span>${dradisBtn}<div style="display:flex; gap:6px;">${isLocked ? lockBtn : ''} ${bookmarkBtn}</div>${dmEditorBox}${personalLabelBox}</div>`;
             } else {
-                let hazardBadge = s.hazard && s.hazard !== 'None' ? `<span style="color:#ff3333; font-weight:bold; display:block; margin:2px 0;">⚠️ HAZARD: ${s.hazard.toUpperCase()}</span>` : '';
+                let hazardBadge = s.hazard && s.hazard !== 'None' ? `<span style="color:#ff3333; font-weight:bold; display:block; margin:2px 0;">⚠️ HAZARD: ${esc(s.hazard.toUpperCase())}</span>` : '';
                 if (window.polishRestyleOn && window.polishRestyleOn()) {
                     // Polish restyle (R6, switch 'polish_restyle'): same fields and buttons, as tiles.
                     const pxTile = (k, v, cls) => `<div class="px-fact${cls ? ' ' + cls : ''}"><span>${k}</span><b>${v}</b></div>`;
-                    content.innerHTML = `<div class="px-tele">${lockStatusHtml}<span class="px-kick">${s.type === 'Black Hole' ? 'BLACK HOLE' : 'STAR SYSTEM'} <i>✓ DRADIS SCANNED</i></span><b class="px-name">${window.getDisplaySystemName(s)}</b><div class="px-facts">${pxTile('CLASS', `${s.luminosity || 'Standard'} (${s.multiType || 'Single'})`)}${pxTile('OWNERSHIP', s.ownership || 'Unclaimed')}${pxTile('CONTROL', s.control || 'None')}${s.hazard && s.hazard !== 'None' ? pxTile('⚠ HAZARD', String(s.hazard).toUpperCase(), 'px-bad') : ''}</div><div class="px-row">${isLocked ? lockBtn : ''} ${bookmarkBtn}</div>${dmEditorBox}${personalLabelBox}</div>`;
+                    content.innerHTML = `<div class="px-tele">${lockStatusHtml}<span class="px-kick">${s.type === 'Black Hole' ? 'BLACK HOLE' : 'STAR SYSTEM'} <i>✓ DRADIS SCANNED</i></span><b class="px-name">${esc(window.getDisplaySystemName(s))}</b><div class="px-facts">${pxTile('CLASS', `${esc(s.luminosity || 'Standard')} (${esc(s.multiType || 'Single')})`)}${pxTile('OWNERSHIP', esc(s.ownership || 'Unclaimed'))}${pxTile('CONTROL', esc(s.control || 'None'))}${s.hazard && s.hazard !== 'None' ? pxTile('⚠ HAZARD', esc(String(s.hazard).toUpperCase()), 'px-bad') : ''}</div><div class="px-row">${isLocked ? lockBtn : ''} ${bookmarkBtn}</div>${dmEditorBox}${personalLabelBox}</div>`;
                 } else
-                content.innerHTML = `<div style="font-size: 11px;">${lockStatusHtml}<br><strong style="color: #00e5a3; font-size: 13px;">${s.type === 'Black Hole' ? '🕳️' : '⭐'} ${window.getDisplaySystemName(s)}</strong><br><span style="color: #6b826a;">Class:</span> ${s.luminosity || 'Standard'} (${s.multiType || 'Single'})<br>${hazardBadge}<span style="color: #6b826a;">Ownership:</span> ${s.ownership || 'Unclaimed'}<br><span style="color: #6b826a;">Control:</span> ${s.control || 'None'}<br><span style="color: #00e5a3; font-size:9px; margin-top:6px; display:block;">✓ DRADIS TELEMETRY COMPLETE</span><div style="display:flex; gap:6px;">${isLocked ? lockBtn : ''} ${bookmarkBtn}</div>${dmEditorBox}${personalLabelBox}</div>`;
+                content.innerHTML = `<div style="font-size: 11px;">${lockStatusHtml}<br><strong style="color: #00e5a3; font-size: 13px;">${s.type === 'Black Hole' ? '🕳️' : '⭐'} ${esc(window.getDisplaySystemName(s))}</strong><br><span style="color: #6b826a;">Class:</span> ${esc(s.luminosity || 'Standard')} (${esc(s.multiType || 'Single')})<br>${hazardBadge}<span style="color: #6b826a;">Ownership:</span> ${esc(s.ownership || 'Unclaimed')}<br><span style="color: #6b826a;">Control:</span> ${esc(s.control || 'None')}<br><span style="color: #00e5a3; font-size:9px; margin-top:6px; display:block;">✓ DRADIS TELEMETRY COMPLETE</span><div style="display:flex; gap:6px;">${isLocked ? lockBtn : ''} ${bookmarkBtn}</div>${dmEditorBox}${personalLabelBox}</div>`;
             }
         } else if (dynamicTarget.type === 'ship') {
             // IFF comes from ship_markers.iff and may be null (never tagged):
             // null shows no tag (like window.renderIffBadge), and the DM
             // dropdown has an "Unset" option to clear it.
-            const m = dynamicTarget.data; let iff = m.iff || null; let iffColor = iff ? ((window.IFF_COLORS && window.IFF_COLORS[iff]) || '#00e1ff') : '#6b826a'; let iffTag = iff ? ` [${iff.toUpperCase()}]` : '';
+            const m = dynamicTarget.data; let iff = m.iff || null; let iffColor = iff ? ((window.IFF_COLORS && window.IFF_COLORS[iff]) || '#00e1ff') : '#6b826a'; let iffTag = iff ? ` [${esc(iff.toUpperCase())}]` : '';
 
             let driveOptionsHtml = ''; Object.keys(driveSpeeds).forEach(k => { driveOptionsHtml += `<option value="${k}" ${m.drive_type === k ? 'selected' : ''}>${driveSpeeds[k].label}</option>`; });
             let dmIffBox = currentUserRole === 'dm' ? `<div style="margin:4px 0;"><label style="color: #6b826a; font-size:10px;">IFF Tag:</label><select onchange="window.updateShipIff('${m.id}', this.value)" style="font-size:10px; padding:2px; background:#0a1410; color:${iffColor}; border:1px solid ${iffColor}; margin:2px 0;"><option value="" ${!iff ? 'selected' : ''} style="color:#6b826a;">-- Unset --</option><option value="friendly" ${iff === 'friendly' ? 'selected' : ''} style="color:#00e5a3;">✓ Friendly</option><option value="neutral" ${iff === 'neutral' ? 'selected' : ''} style="color:#c9962f;">◌ Neutral</option><option value="hostile" ${iff === 'hostile' ? 'selected' : ''} style="color:#ff3333;">⚠ Hostile</option></select></div>` : '';
 
             let jumpPlotterBox = '';
             if (window.jumpPlottingActive && window.activeJumpShip && window.activeJumpShip.id === m.id) {
-                let targetInfo = window.jumpTargetPoint ? `Target: <strong>${window.jumpTargetPoint.name || 'Custom Vector'}</strong> (X: ${Math.round(window.jumpTargetPoint.x)}, Y: ${Math.round(window.jumpTargetPoint.y)})` : `<span style="color:#ffaa00;">Click on any star or map sector to lock target coordinates...</span>`;
+                let targetInfo = window.jumpTargetPoint ? `Target: <strong>${esc(window.jumpTargetPoint.name || 'Custom Vector')}</strong> (X: ${Math.round(window.jumpTargetPoint.x)}, Y: ${Math.round(window.jumpTargetPoint.y)})` : `<span style="color:#ffaa00;">Click on any star or map sector to lock target coordinates...</span>`;
                 let calcTimeStr = '';
                 if (window.jumpTargetPoint) {
                     let dist = Math.hypot(window.jumpTargetPoint.x - m.x, window.jumpTargetPoint.y - m.y);
@@ -1930,7 +1934,7 @@ window.initGalaxyEngine = function() {
                 const master = globalShipMarkersCache.find(s => s.id === m.docked_to);
                 dockingBox = `<div style="background:#040605; border:1px solid #4a7ab5; padding:8px; margin-top:8px; border-radius:2px;">
                     <span style="font-size:9px; color:#a2c4f5; font-weight:bold;">🔗 DOCKED</span>
-                    <div style="font-size:10px; color:#d4c5a9; margin:4px 0;">Attached to <strong>${master ? master.name : 'Unknown'}</strong> — not an independent map token while docked.</div>
+                    <div style="font-size:10px; color:#d4c5a9; margin:4px 0;">Attached to <strong>${esc(master ? master.name : 'Unknown')}</strong> — not an independent map token while docked.</div>
                     <button class="btn-remove" onclick="window.undockShip('${m.id}')" style="font-size:9px; padding:4px; width:100%;">DETACH & OPERATE INDEPENDENTLY</button>
                 </div>`;
             } else {
@@ -1938,8 +1942,8 @@ window.initGalaxyEngine = function() {
                 const otherIndependentShips = globalShipMarkersCache.filter(s => s.id !== m.id && !s.docked_to);
                 let dockedListHtml = dockedHere.length === 0
                     ? `<span style="font-size:9px; color:#6b826a;">No craft currently docked.</span>`
-                    : dockedHere.map(s => `<div style="display:flex; justify-content:space-between; align-items:center; font-size:9px; color:#d4c5a9; margin-bottom:3px;"><span>${s.name}</span><button class="layer-del" onclick="window.undockShip('${s.id}')" style="padding:1px 6px; font-size:8px;">DETACH</button></div>`).join('');
-                let dockOptionsHtml = otherIndependentShips.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+                    : dockedHere.map(s => `<div style="display:flex; justify-content:space-between; align-items:center; font-size:9px; color:#d4c5a9; margin-bottom:3px;"><span>${esc(s.name)}</span><button class="layer-del" onclick="window.undockShip('${s.id}')" style="padding:1px 6px; font-size:8px;">DETACH</button></div>`).join('');
+                let dockOptionsHtml = otherIndependentShips.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
                 dockingBox = `<div style="background:#040605; border:1px solid #4a7ab5; padding:8px; margin-top:8px; border-radius:2px;">
                     <span style="font-size:9px; color:#a2c4f5; font-weight:bold;">🔗 DOCKING BAY</span>
                     <div style="margin:4px 0;">${dockedListHtml}</div>
@@ -1957,14 +1961,14 @@ window.initGalaxyEngine = function() {
                 const hazardLabels = { pulsar: '☢️ PULSAR RADIATION — weapons overheating faster', nebula: '🌫️ DENSE NEBULA — sensor emissions masked', gravity_well: '🌀 GRAVITY WELL — jump time drift stretched' };
                 hazardBox = `<div style="background:#1a0808; border:1px solid #ff3333; padding:6px; margin-top:6px; border-radius:2px;">
                     <span style="font-size:9px; color:#ff6b6b; font-weight:bold;">⚠️ ENVIRONMENTAL HAZARD</span>
-                    ${hazardHits.map(h => `<div style="font-size:9px; color:#ffaaaa; margin-top:2px;">${hazardLabels[h.type] || h.type.toUpperCase()}</div>`).join('')}
+                    ${hazardHits.map(h => `<div style="font-size:9px; color:#ffaaaa; margin-top:2px;">${esc(hazardLabels[h.type] || h.type.toUpperCase())}</div>`).join('')}
                 </div>`;
             }
 
-            content.innerHTML = `<div style="font-size: 11px;">${lockStatusHtml}<br><strong style="color: ${iffColor}; font-size: 13px;">🚀 ${m.name}${iffTag}</strong><br><span style="color: #6b826a;">Position:</span> X: ${Math.round(m.x)}, Y: ${Math.round(m.y)}<br><div style="margin:4px 0;"><label style="color: #6b826a; font-size:10px;">Engine Drive:</label><select onchange="window.updateShipDriveType('${m.id}', this.value)" style="font-size:10px; padding:2px; background:#0a1410; color:#00e1ff; margin:2px 0;">${driveOptionsHtml}</select></div>${dmIffBox}<div style="display:flex; gap:6px;">${isLocked ? lockBtn : ''} ${bookmarkBtn}</div>${jumpPlotterBox}${dockingBox}${hazardBox}<button class="btn-deploy" onclick="window.openFullVesselTerminal('${m.id}')" style="font-size:9px; padding:4px; margin-top:6px;">⚙️ INSPECT VESSEL DECK</button>${(currentUserRole === 'dm' || window.vesselHasOwner(m, currentUserId)) ? `<button class="btn-remove" onclick="window.deleteShipToken('${m.id}')" style="font-size:9px; padding:4px; margin-top:4px;">DECOMMISSION</button>` : ''}</div>`;
+            content.innerHTML = `<div style="font-size: 11px;">${lockStatusHtml}<br><strong style="color: ${iffColor}; font-size: 13px;">🚀 ${esc(m.name)}${iffTag}</strong><br><span style="color: #6b826a;">Position:</span> X: ${Math.round(m.x)}, Y: ${Math.round(m.y)}<br><div style="margin:4px 0;"><label style="color: #6b826a; font-size:10px;">Engine Drive:</label><select onchange="window.updateShipDriveType('${m.id}', this.value)" style="font-size:10px; padding:2px; background:#0a1410; color:#00e1ff; margin:2px 0;">${driveOptionsHtml}</select></div>${dmIffBox}<div style="display:flex; gap:6px;">${isLocked ? lockBtn : ''} ${bookmarkBtn}</div>${jumpPlotterBox}${dockingBox}${hazardBox}<button class="btn-deploy" onclick="window.openFullVesselTerminal('${m.id}')" style="font-size:9px; padding:4px; margin-top:6px;">⚙️ INSPECT VESSEL DECK</button>${(currentUserRole === 'dm' || window.vesselHasOwner(m, currentUserId)) ? `<button class="btn-remove" onclick="window.deleteShipToken('${m.id}')" style="font-size:9px; padding:4px; margin-top:4px;">DECOMMISSION</button>` : ''}</div>`;
         } else if (dynamicTarget.type === 'body') {
             const p = dynamicTarget.data;
-            let dmBodyEditorBox = currentUserRole === 'dm' ? `<div style="background:#040605; border:1px solid #ff3366; padding:8px; margin-top:8px; border-radius:2px;"><span style="font-size:9px; color:#ff6b6b; font-weight:bold;">🛠️ OVERSEER PLANET EDITOR</span><label style="font-size:9px; color:#6b826a; display:block; margin-top:4px;">Designation:</label><input type="text" id="edit-body-name" value="${p.name}" style="font-size:10px; margin:2px 0;"><div style="display:flex; gap:6px;"><div style="flex:1;"><label style="font-size:9px; color:#6b826a;">Body Type:</label><select id="edit-body-type" style="font-size:9px; margin:2px 0;"><option value="Terrestrial" ${p.type==='Terrestrial'?'selected':''}>Terrestrial</option><option value="Gas Giant" ${p.type==='Gas Giant'?'selected':''}>Gas Giant</option><option value="Ice World" ${p.type==='Ice World'?'selected':''}>Ice World</option><option value="Barren Rock" ${p.type==='Barren Rock'?'selected':''}>Barren Rock</option><option value="Volcanic" ${p.type==='Volcanic'?'selected':''}>Volcanic</option></select></div><div style="flex:1;"><label style="font-size:9px; color:#6b826a;">Gravity:</label><input type="text" id="edit-body-gravity" value="${p.gravity}" style="font-size:10px; margin:2px 0;"></div></div><label style="font-size:9px; color:#6b826a; display:block;">Atmosphere:</label><input type="text" id="edit-body-atmosphere" value="${p.atmosphere}" style="font-size:10px; margin:2px 0;"><label style="font-size:9px; color:#6b826a; display:block;">Scans:</label><textarea id="edit-body-resources" rows="2" style="font-size:10px; margin:2px 0;">${p.resources}</textarea><button class="btn-reveal" onclick="window.saveDMBodyProperties('${p.id}')" style="font-size:9px; padding:6px; margin-top:6px; width:100%;">APPLY SCANS</button>${(window.globalPlanetaryModifiersCache && window.globalPlanetaryModifiersCache[p.id]) ? `<button class="btn-remove" onclick="window.deletePlanetOverride('${p.id}')" style="font-size:9px; padding:4px; margin-top:4px; width:100%;">🗑️ CLEAR OVERRIDE (revert to default)</button>` : ''}</div>` : '';
+            let dmBodyEditorBox = currentUserRole === 'dm' ? `<div style="background:#040605; border:1px solid #ff3366; padding:8px; margin-top:8px; border-radius:2px;"><span style="font-size:9px; color:#ff6b6b; font-weight:bold;">🛠️ OVERSEER PLANET EDITOR</span><label style="font-size:9px; color:#6b826a; display:block; margin-top:4px;">Designation:</label><input type="text" id="edit-body-name" value="${esc(p.name)}" style="font-size:10px; margin:2px 0;"><div style="display:flex; gap:6px;"><div style="flex:1;"><label style="font-size:9px; color:#6b826a;">Body Type:</label><select id="edit-body-type" style="font-size:9px; margin:2px 0;"><option value="Terrestrial" ${p.type==='Terrestrial'?'selected':''}>Terrestrial</option><option value="Gas Giant" ${p.type==='Gas Giant'?'selected':''}>Gas Giant</option><option value="Ice World" ${p.type==='Ice World'?'selected':''}>Ice World</option><option value="Barren Rock" ${p.type==='Barren Rock'?'selected':''}>Barren Rock</option><option value="Volcanic" ${p.type==='Volcanic'?'selected':''}>Volcanic</option></select></div><div style="flex:1;"><label style="font-size:9px; color:#6b826a;">Gravity:</label><input type="text" id="edit-body-gravity" value="${esc(p.gravity)}" style="font-size:10px; margin:2px 0;"></div></div><label style="font-size:9px; color:#6b826a; display:block;">Atmosphere:</label><input type="text" id="edit-body-atmosphere" value="${esc(p.atmosphere)}" style="font-size:10px; margin:2px 0;"><label style="font-size:9px; color:#6b826a; display:block;">Scans:</label><textarea id="edit-body-resources" rows="2" style="font-size:10px; margin:2px 0;">${esc(p.resources)}</textarea><button class="btn-reveal" onclick="window.saveDMBodyProperties('${p.id}')" style="font-size:9px; padding:6px; margin-top:6px; width:100%;">APPLY SCANS</button>${(window.globalPlanetaryModifiersCache && window.globalPlanetaryModifiersCache[p.id]) ? `<button class="btn-remove" onclick="window.deletePlanetOverride('${p.id}')" style="font-size:9px; padding:4px; margin-top:4px; width:100%;">🗑️ CLEAR OVERRIDE (revert to default)</button>` : ''}</div>` : '';
             // Personal label editor, shown to every user. p.name may already
             // be the personal label (applyPlanetaryOverrides), so the input
             // reads the raw label from the cache instead.
@@ -1973,11 +1977,11 @@ window.initGalaxyEngine = function() {
             const personalBodyLabelBox = `<div style="background:#040605; border:1px solid #3c4e36; padding:6px; margin-top:8px; border-radius:2px;">
                 <span style="font-size:9px; color:#6b826a;">📝 Personal Label (only you see this):</span>
                 <div style="display:flex; gap:4px; margin-top:4px;">
-                    <input type="text" id="personal-label-body-${p.id}" value="${myPersonalBodyLabel}" placeholder="${canonicalBodyName}" style="flex:1; font-size:10px; margin:0;">
+                    <input type="text" id="personal-label-body-${p.id}" value="${esc(myPersonalBodyLabel)}" placeholder="${esc(canonicalBodyName)}" style="flex:1; font-size:10px; margin:0;">
                     <button class="btn-reveal" onclick="window.savePersonalLabel('body', '${p.id}', document.getElementById('personal-label-body-${p.id}').value)" style="width:auto; padding:4px 8px; font-size:9px; margin:0;" title="Leave blank and click SET to clear your personal label">SET</button>
                 </div>
             </div>`;
-            content.innerHTML = `<div style="font-size: 11px;">${lockStatusHtml}<br><strong style="color: ${p.color}; font-size: 13px;">🪐 ${p.name}</strong><br><span style="color: #6b826a;">System:</span> ${window.getDisplaySystemName(p.parentSystem)}<br><span style="color: #6b826a;">Class:</span> ${p.type} | <span style="color: #6b826a;">Grav:</span> ${p.gravity}<br><span style="color: #00e5a3; font-weight:bold; margin-top:4px; display:block;">Scans:</span> <span style="color: #d4c5a9;">${p.resources}</span><div style="display:flex; gap:6px;">${isLocked ? lockBtn : ''} ${bookmarkBtn}</div>${dmBodyEditorBox}${personalBodyLabelBox}</div>`;
+            content.innerHTML = `<div style="font-size: 11px;">${lockStatusHtml}<br><strong style="color: ${esc(p.color)}; font-size: 13px;">🪐 ${esc(p.name)}</strong><br><span style="color: #6b826a;">System:</span> ${esc(window.getDisplaySystemName(p.parentSystem))}<br><span style="color: #6b826a;">Class:</span> ${esc(p.type)} | <span style="color: #6b826a;">Grav:</span> ${esc(p.gravity)}<br><span style="color: #00e5a3; font-weight:bold; margin-top:4px; display:block;">Scans:</span> <span style="color: #d4c5a9;">${esc(p.resources)}</span><div style="display:flex; gap:6px;">${isLocked ? lockBtn : ''} ${bookmarkBtn}</div>${dmBodyEditorBox}${personalBodyLabelBox}</div>`;
         }
     };
 
