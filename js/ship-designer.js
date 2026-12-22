@@ -76,18 +76,18 @@ window.renderShipDesignerPanel = window.withAfterHooks('ship-designer-rendered',
         const classBadge = t.vessel_class ? `<span style="font-size:8px; color:#c9962f; border:1px solid #c9962f; border-radius:2px; padding:1px 4px; margin-left:6px;">${t.vessel_class === 'Capital' ? '⬢ CAPITAL' : '◆ ESCORT'}</span>` : (typeof window.unclassifiedBadgeHtml === 'function' ? window.unclassifiedBadgeHtml(t) : '');
         const iffBadge = window.renderIffBadge(t.iff);
         const classLine = t.is_station
-            ? `${t.class || 'Station'} &nbsp;·&nbsp; Stationary Platform`
-            : `${t.class || 'Frigate'} &nbsp;·&nbsp; ${(t.drive_type || 'ftl_class1').replace('ftl_', 'FTL ').replace('_', ' ').replace('sublight', 'Sublight')}`;
+            ? `${window.escapeHtml(t.class || 'Station')} &nbsp;·&nbsp; Stationary Platform`
+            : `${window.escapeHtml(t.class || 'Frigate')} &nbsp;·&nbsp; ${window.escapeHtml((t.drive_type || 'ftl_class1').replace('ftl_', 'FTL ').replace('_', ' ').replace('sublight', 'Sublight'))}`;
         const hardpointLine = t.is_station ? `Hardpoints: ${weaponCount} installed (no cap)` : `Hardpoints: ${weaponCount} / ${slots} installed`;
         html += `
             <div class="note-card">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start;">
                     <div style="display:flex; gap:8px; align-items:flex-start;">${window.mediaThumbHtml(t.image_url, { size: 44, caption: t.name })}<div>
-                        <strong style="color:#00e1ff; font-size:12px;">${t.name}</strong>${stationBadge}${classBadge}${iffBadge}
+                        <strong style="color:#00e1ff; font-size:12px;">${window.escapeHtml(t.name)}</strong>${stationBadge}${classBadge}${iffBadge}
                         <p style="margin:2px 0 0 0; font-size:10px; color:#d4c5a9;">${classLine}</p>
                         <p style="margin:2px 0 0 0; font-size:10px; color:#6b826a;">Shields ${t.max_shields || 0} · Reactive ${t.max_reactive || 0} · Ablative ${t.max_ablative || 0} · Hardened ${t.max_hardened || 0} · Hull ${t.max_hull || 0}</p>
                         <p style="margin:2px 0 0 0; font-size:10px; color:#6b826a;">${hardpointLine}</p>
-                        <span class="author-tag">designer: ${owner ? (owner.username || 'Commander') : 'Unknown'}</span>
+                        <span class="author-tag">designer: ${window.escapeHtml(owner ? (owner.username || 'Commander') : 'Unknown')}</span>
                     </div></div>
                     <div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; max-width:120px;">
                         ${window.renderReorderArrows('ship_templates', ordered, t.id, 'moveShipTemplateOrder')}
@@ -486,9 +486,9 @@ window.deployShipTemplate = async function(id, opts) {
             const dt = window.normalizeDamageType(w.damage_type || 'Impact');
             const info = window.DAMAGE_TYPES[dt];
             const assignedDeck = w.assigned_deck_id ? t.ship_decks.find(d => d.id === w.assigned_deck_id) : null;
-            const deckTag = assignedDeck ? ` · <span style="color:#6b826a;">🔧 ${assignedDeck.name}</span>` : '';
+            const deckTag = assignedDeck ? ` · <span style="color:#6b826a;">🔧 ${window.escapeHtml(assignedDeck.name)}</span>` : '';
             html += `<div style="display:flex; justify-content:space-between; align-items:center; background:#030403; padding:6px; border:1px solid #3c4e36; border-radius:2px; margin-bottom:4px;">
-                <span style="font-size:10px; color:#d4c5a9;">${w.name} — ${w.dice}${w.modifier} ${w.explodes ? '💥' : ''} · <span style="color:${info.color};">${dt}</span> · ${w.gun_count || 1}x guns${deckTag}${typeof window.weaponArcBadgeHtml === 'function' ? window.weaponArcBadgeHtml(w, t) : ''}</span>
+                <span style="font-size:10px; color:#d4c5a9;">${window.escapeHtml(w.name)} — ${window.escapeHtml(w.dice)}${window.escapeHtml(w.modifier)} ${w.explodes ? '💥' : ''} · <span style="color:${info.color};">${dt}</span> · ${window.escapeHtml(w.gun_count || 1)}x guns${deckTag}${typeof window.weaponArcBadgeHtml === 'function' ? window.weaponArcBadgeHtml(w, t) : ''}</span>
                 <button class="layer-del" onclick="window.removeTemplateWeapon(${idx})" style="padding:2px 6px; font-size:9px;">✕</button>
             </div>`;
         });
@@ -498,7 +498,7 @@ window.deployShipTemplate = async function(id, opts) {
 
         const deckAssignSelect = document.getElementById('tmpl-loadout-deck');
         if (deckAssignSelect) {
-            deckAssignSelect.innerHTML = '<option value="">-- Not deck-gated --</option>' + t.ship_decks.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+            deckAssignSelect.innerHTML = '<option value="">-- Not deck-gated --</option>' + t.ship_decks.map(d => `<option value="${window.escapeHtml(d.id)}">${window.escapeHtml(d.name)}</option>`).join('');
         }
 
         const deckListEl = document.getElementById('tmpl-decks-list');
@@ -507,7 +507,7 @@ window.deployShipTemplate = async function(id, opts) {
         if (decks.length === 0) deckHtml = '<span style="font-size:10px; color:#6b826a;">No internal decks configured.</span>';
         decks.forEach((d, idx) => {
             deckHtml += `<div style="display:flex; justify-content:space-between; align-items:center; background:#030403; padding:6px; border:1px solid #3c4e36; border-radius:2px; margin-bottom:4px;">
-                <span style="font-size:10px; color:#d4c5a9;">${d.name} — ${d.hp}/${d.max_hp} HP</span>
+                <span style="font-size:10px; color:#d4c5a9;">${window.escapeHtml(d.name)} — ${window.escapeHtml(d.hp)}/${window.escapeHtml(d.max_hp)} HP</span>
                 ${typeof window.templateDeckPlanHtml === 'function' ? window.templateDeckPlanHtml(t, d, idx) : ''}
                 <button class="layer-del" onclick="window.removeTemplateDeck(${idx})" style="padding:2px 6px; font-size:9px;">✕</button>
             </div>`;
@@ -687,8 +687,8 @@ window.renderSecretRepositoryPanel = window.withAfterHooks('secretrepo-rendered'
             <div class="note-card" style="border-color:#ff3333;">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start;">
                     <div>
-                        <strong style="color:#ff6b6b; font-size:12px;">${t.name}</strong>${stationBadge}${classBadge}${iffBadge}${aiBadge}
-                        <p style="margin:2px 0 0 0; font-size:10px; color:#d4c5a9;">${t.class || 'Frigate'} · Hull ${t.max_hull || 0} · Shields ${t.max_shields || 0} · ${hardpointTag}</p>
+                        <strong style="color:#ff6b6b; font-size:12px;">${window.escapeHtml(t.name)}</strong>${stationBadge}${classBadge}${iffBadge}${aiBadge}
+                        <p style="margin:2px 0 0 0; font-size:10px; color:#d4c5a9;">${window.escapeHtml(t.class || 'Frigate')} · Hull ${t.max_hull || 0} · Shields ${t.max_shields || 0} · ${hardpointTag}</p>
                     </div>
                     <div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; max-width:110px;">
                         <button class="layer-edit" onclick="window.openSecretRepoEditor('${t.id}')" style="padding:3px 6px; font-size:9px; border-color:#ff6b6b; color:#ff6b6b;">OPEN ▸</button>
@@ -804,8 +804,8 @@ window.saveNewSecretTemplate = async function() {
 window.populateNewTemplateCopySourceOptions = function() {
     const sel = document.getElementById('new-secret-template-copysource');
     if (!sel) return;
-    const secretOpts = (window.secretShipTemplatesList || []).map(t => `<option value="secret:${t.id}">${t.name}</option>`).join('');
-    const publicOpts = (shipTemplatesList || []).map(t => `<option value="public:${t.id}">${t.name}</option>`).join('');
+    const secretOpts = (window.secretShipTemplatesList || []).map(t => `<option value="secret:${t.id}">${window.escapeHtml(t.name)}</option>`).join('');
+    const publicOpts = (shipTemplatesList || []).map(t => `<option value="public:${t.id}">${window.escapeHtml(t.name)}</option>`).join('');
     sel.innerHTML = '<option value="">-- Don\'t copy, start blank --</option>'
         + (secretOpts ? `<optgroup label="Secret Repository">${secretOpts}</optgroup>` : '')
         + (publicOpts ? `<optgroup label="Public Ship Designer">${publicOpts}</optgroup>` : '');
@@ -898,7 +898,7 @@ window.checkDeployedNameMatch = function() {
     const match = globalShipMarkersCache.find(m => (m.name || '').trim().toLowerCase() === name && !m.is_strike_craft);
     if (!match) { hint.style.display = 'none'; return; }
     hint.style.display = 'block';
-    hint.innerHTML = `Found a deployed ship named "${match.name}" — <button class="layer-edit" onclick="window.applyDeployedShipCopyToNewForm('${match.id}')" style="padding:2px 6px; font-size:9px; border-color:#ffaa00; color:#ffaa00;">COPY ITS STATS</button>`;
+    hint.innerHTML = `Found a deployed ship named "${window.escapeHtml(match.name)}" — <button class="layer-edit" onclick="window.applyDeployedShipCopyToNewForm('${match.id}')" style="padding:2px 6px; font-size:9px; border-color:#ffaa00; color:#ffaa00;">COPY ITS STATS</button>`;
 };
 
 window.clearNewTemplateCopyHint = function() {
@@ -999,19 +999,19 @@ function renderSecretRepoWeaponCard(w, idx) {
     const wClass = w.weapon_class === 'ordnance' ? 'ordnance' : 'direct_fire';
     const classBadge = wClass === 'ordnance' ? '<span style="font-size:8px; color:#c778dd; border:1px solid #c778dd; border-radius:2px; padding:1px 4px; margin-left:4px;">☠ ORDNANCE</span>' : '';
     const pdBadge = w.is_point_defense ? '<span style="font-size:8px; color:#66d9ff; border:1px solid #66d9ff; border-radius:2px; padding:1px 4px; margin-left:4px;">🛡 PD</span>' : '';
-    const rangeBadge = w.range ? `<span style="font-size:8px; color:#6b826a; border:1px solid #3c4e36; border-radius:2px; padding:1px 4px; margin-left:4px;">📏 ${w.range}</span>` : '';
-    const cooldownBadge = w.cooldown_period ? `<span style="font-size:8px; color:#ff9d4d; border:1px solid #ff9d4d; border-radius:2px; padding:1px 4px; margin-left:4px;">⏱ ${w.cooldown_period}</span>` : '';
+    const rangeBadge = w.range ? `<span style="font-size:8px; color:#6b826a; border:1px solid #3c4e36; border-radius:2px; padding:1px 4px; margin-left:4px;">📏 ${window.escapeHtml(w.range)}</span>` : '';
+    const cooldownBadge = w.cooldown_period ? `<span style="font-size:8px; color:#ff9d4d; border:1px solid #ff9d4d; border-radius:2px; padding:1px 4px; margin-left:4px;">⏱ ${window.escapeHtml(w.cooldown_period)}</span>` : '';
     const singleBadge = (wClass === 'ordnance' && w.ordnance_pattern === 'single') ? '<span style="font-size:8px; color:#ff3333; border:1px solid #ff3333; border-radius:2px; padding:1px 4px; margin-left:4px;">⊕ SINGLE</span>' : '';
     const t = findAnyTemplateById(editingRepoTemplateId);
     const assignedDeck = (w.assigned_deck_id && t) ? (t.ship_decks || []).find(d => d.id === w.assigned_deck_id) : null;
-    const deckBadge = assignedDeck ? `<span style="font-size:8px; color:#6b826a; border:1px solid #3c4e36; border-radius:2px; padding:1px 4px; margin-left:4px;">🔧 ${assignedDeck.name}</span>` : '';
+    const deckBadge = assignedDeck ? `<span style="font-size:8px; color:#6b826a; border:1px solid #3c4e36; border-radius:2px; padding:1px 4px; margin-left:4px;">🔧 ${window.escapeHtml(assignedDeck.name)}</span>` : '';
     const ammoLabel = w.ammo < 0 ? 'INF' : `${w.ammo}/${w.max_ammo}`;
-    const standbyLabel = w.max_standby_ammo > 0 ? ` · Standby ${w.standby_ammo || 0}/${w.max_standby_ammo} (${w.ammo_type || 'Kinetic Rounds'})` : '';
+    const standbyLabel = w.max_standby_ammo > 0 ? ` · Standby ${w.standby_ammo || 0}/${w.max_standby_ammo} (${window.escapeHtml(w.ammo_type || 'Kinetic Rounds')})` : '';
     return `<div class="note-card" style="padding:8px; margin-bottom:6px; background:#030403; border-color:#ff3333;">
         <div style="display:flex; justify-content:space-between; align-items:flex-start;">
             <div>
-                <strong style="color:#ff6b6b; font-size:12px;">[${w.loc || 'Unmounted'}] ${w.name}</strong>${classBadge}${pdBadge}${rangeBadge}${typeof window.weaponArcBadgeHtml === 'function' ? window.weaponArcBadgeHtml(w, t) : ''}${cooldownBadge}${singleBadge}${deckBadge}
-                <div style="font-size:10px; color:#d4c5a9;">${w.dice} ${w.modifier} ${w.explodes ? '💥' : ''} · ${w.gun_count || 1}x Guns · <span style="color:${info.color};">${dt}</span> · Ammo: ${ammoLabel}${standbyLabel}</div>
+                <strong style="color:#ff6b6b; font-size:12px;">[${window.escapeHtml(w.loc || 'Unmounted')}] ${window.escapeHtml(w.name)}</strong>${classBadge}${pdBadge}${rangeBadge}${typeof window.weaponArcBadgeHtml === 'function' ? window.weaponArcBadgeHtml(w, t) : ''}${cooldownBadge}${singleBadge}${deckBadge}
+                <div style="font-size:10px; color:#d4c5a9;">${window.escapeHtml(w.dice)} ${window.escapeHtml(w.modifier)} ${w.explodes ? '💥' : ''} · ${window.escapeHtml(w.gun_count || 1)}x Guns · <span style="color:${info.color};">${dt}</span> · Ammo: ${ammoLabel}${standbyLabel}</div>
             </div>
             <div style="display:flex; gap:6px;">
                 <button class="layer-edit" onclick="window.openSecretRepoWeaponEditModal(${idx})" style="padding:4px 8px; font-size:10px;" title="Edit weapon">✎</button>
@@ -1053,12 +1053,12 @@ window.renderSecretRepoEditorPanel = function() {
     let decksHtml = t.ship_decks.length === 0
         ? '<span style="font-size:10px; color:#6b826a;">No internal decks configured.</span>'
         : t.ship_decks.map((d, idx) => `<div style="display:flex; justify-content:space-between; align-items:center; background:#030403; padding:6px; border:1px solid #3c4e36; border-radius:2px; margin-bottom:4px;">
-            <span style="font-size:10px; color:#d4c5a9;">${d.name} — ${d.hp}/${d.max_hp} HP</span>
+            <span style="font-size:10px; color:#d4c5a9;">${window.escapeHtml(d.name)} — ${window.escapeHtml(d.hp)}/${window.escapeHtml(d.max_hp)} HP</span>
             ${typeof window.templateDeckPlanHtml === 'function' ? window.templateDeckPlanHtml(t, d, idx) : ''}
             <button class="layer-del" onclick="window.removeSecretRepoDeck(${idx})" style="padding:2px 6px; font-size:9px;">✕</button>
         </div>`).join('');
 
-    const deckOptions = '<option value="">-- Not deck-gated --</option>' + t.ship_decks.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+    const deckOptions = '<option value="">-- Not deck-gated --</option>' + t.ship_decks.map(d => `<option value="${window.escapeHtml(d.id)}">${window.escapeHtml(d.name)}</option>`).join('');
 
     let hangarHtml = t.ship_hangar.length === 0
         ? '<span style="font-size:10px; color:#6b826a;">No strike craft squadrons commissioned.</span>'
@@ -1066,7 +1066,7 @@ window.renderSecretRepoEditorPanel = function() {
             const dbStats = (typeof STRIKE_CRAFT_DB !== 'undefined') ? STRIKE_CRAFT_DB[sq.type] : null;
             const chassisLabel = dbStats ? dbStats.label : (sq.type || 'Unknown Chassis');
             return `<div style="display:flex; justify-content:space-between; align-items:center; background:#030403; padding:6px; border:1px solid #c778dd; border-radius:2px; margin-bottom:4px;">
-                <span style="font-size:10px; color:#d4c5a9;"><strong style="color:#c778dd;">${sq.name}</strong> — ${chassisLabel} x${sq.count} (${sq.hp}/${sq.max_hp} HP)</span>
+                <span style="font-size:10px; color:#d4c5a9;"><strong style="color:#c778dd;">${window.escapeHtml(sq.name)}</strong> — ${window.escapeHtml(chassisLabel)} x${window.escapeHtml(sq.count)} (${window.escapeHtml(sq.hp)}/${window.escapeHtml(sq.max_hp)} HP)</span>
                 <button class="layer-del" onclick="window.removeSecretRepoSquadron(${idx})" style="padding:2px 6px; font-size:9px;">✕</button>
             </div>`;
         }).join('');
@@ -1079,7 +1079,7 @@ window.renderSecretRepoEditorPanel = function() {
         const itemsHtml = items.length === 0
             ? '<span style="font-size:9px; color:#6b826a;">Empty.</span>'
             : items.map((item, idx) => `<div style="display:flex; justify-content:space-between; align-items:center; background:#030403; padding:4px 6px; border:1px solid #3c4e36; border-radius:2px; margin-bottom:3px;">
-                <span style="font-size:10px; color:#d4c5a9;">${item.name} — ${item.qty} ${item.unit || 'Units'}</span>
+                <span style="font-size:10px; color:#d4c5a9;">${window.escapeHtml(item.name)} — ${window.escapeHtml(item.qty)} ${window.escapeHtml(item.unit || 'Units')}</span>
                 <button class="layer-del" onclick="window.removeSecretRepoCargoItem('${cat}', ${idx})" style="padding:2px 6px; font-size:9px;">✕</button>
             </div>`).join('');
         return `<div style="margin-bottom:8px;"><div style="font-size:9px; color:#00e5a3; margin-bottom:3px;">${cargoCategoryLabels[cat]}</div>${itemsHtml}</div>`;
@@ -1088,12 +1088,12 @@ window.renderSecretRepoEditorPanel = function() {
     container.innerHTML = `
         <div class="sheet-section" style="border-color:#ff3333;">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px;">
-                <h3 style="color:#ff6b6b; margin:0;">${t.name}${stationBadge}${classBadge}${iffBadge}</h3>
+                <h3 style="color:#ff6b6b; margin:0;">${window.escapeHtml(t.name)}${stationBadge}${classBadge}${iffBadge}</h3>
                 <button class="layer-del" onclick="window.deleteSecretRepoTemplateAndClose()" style="padding:4px 10px; font-size:9px;">🗑 DELETE TEMPLATE</button>
             </div>
             <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-top:12px;">
-                <div><label for="repo-edit-name" style="font-size:9px; color:#ffaaaa;">Vessel Designation:</label><input type="text" id="repo-edit-name" value="${t.name || ''}" style="border-color:#ff3333;"></div>
-                <div><label for="repo-edit-class" style="font-size:9px; color:#ffaaaa;">Class:</label><input type="text" id="repo-edit-class" value="${t.class || ''}" style="border-color:#ff3333;"></div>
+                <div><label for="repo-edit-name" style="font-size:9px; color:#ffaaaa;">Vessel Designation:</label><input type="text" id="repo-edit-name" value="${window.escapeHtml(t.name || '')}" style="border-color:#ff3333;"></div>
+                <div><label for="repo-edit-class" style="font-size:9px; color:#ffaaaa;">Class:</label><input type="text" id="repo-edit-class" value="${window.escapeHtml(t.class || '')}" style="border-color:#ff3333;"></div>
                 <div><label for="repo-edit-drive" style="font-size:9px; color:#ffaaaa;">Drive Type:</label><select id="repo-edit-drive" style="border-color:#ff3333;">
                     <option value="ftl_class1" ${t.drive_type === 'ftl_class1' ? 'selected' : ''}>Class 1 Warp Drive</option>
                     <option value="ftl_class2" ${t.drive_type === 'ftl_class2' ? 'selected' : ''}>Class 2 Hyperdrive</option>
@@ -1220,7 +1220,7 @@ window.renderSecretRepoEditorPanel = function() {
             <h4 style="margin:0 0 6px 0; border-bottom:1px solid #3c4e36; padding-bottom:4px; color:#00e5a3;">Cargo Hold</h4>
             <div style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">
                 <label for="repo-cargo-synth" style="font-size:9px; color:#00e5a3;">Synth Capacity:</label>
-                <input type="number" id="repo-cargo-synth" value="${t.cargo_inventory.synth_capacity}" min="0" style="width:60px; border-color:#00e5a3; text-align:center;" onchange="window.updateSecretRepoSynthCapacity(this.value)">
+                <input type="number" id="repo-cargo-synth" value="${window.escapeHtml(t.cargo_inventory.synth_capacity)}" min="0" style="width:60px; border-color:#00e5a3; text-align:center;" onchange="window.updateSecretRepoSynthCapacity(this.value)">
             </div>
             <div id="secretrepo-cargo-list" style="margin-bottom:10px;">${cargoHtml}</div>
             <div style="background:#030403; padding:8px; border:1px solid #00e5a3; border-radius:2px;">
@@ -1399,7 +1399,7 @@ window.removeSecretRepoDeck = async function(idx) {
 function buildStrikeCraftTypeOptionsHtml(selected) {
     if (typeof STRIKE_CRAFT_DB === 'undefined') return '<option value="">-- No chassis available --</option>';
     return Object.keys(STRIKE_CRAFT_DB).sort((a, b) => (STRIKE_CRAFT_DB[a].label || a).localeCompare(STRIKE_CRAFT_DB[b].label || b))
-        .map(k => `<option value="${k}" ${k === selected ? 'selected' : ''}>${STRIKE_CRAFT_DB[k].label}</option>`).join('');
+        .map(k => `<option value="${window.escapeHtml(k)}" ${k === selected ? 'selected' : ''}>${window.escapeHtml(STRIKE_CRAFT_DB[k].label)}</option>`).join('');
 }
 
 window.addSecretRepoSquadron = async function() {
@@ -1618,7 +1618,7 @@ window.updateSecretRepoSynthCapacity = async function(val) {
         document.getElementById('rwe-range').value = wpn.range || 0;
         document.getElementById('rwe-cooldown').value = wpn.cooldown_period || 0;
         const deckSel = document.getElementById('rwe-deck');
-        deckSel.innerHTML = '<option value="">-- Not deck-gated --</option>' + (t.ship_decks || []).map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+        deckSel.innerHTML = '<option value="">-- Not deck-gated --</option>' + (t.ship_decks || []).map(d => `<option value="${window.escapeHtml(d.id)}">${window.escapeHtml(d.name)}</option>`).join('');
         deckSel.value = wpn.assigned_deck_id || '';
         document.getElementById('rwe-explodes').checked = !!wpn.explodes;
         document.getElementById('rwe-pd').checked = !!wpn.is_point_defense;
@@ -1756,7 +1756,7 @@ window.renderSavedFleetsPanel = function() {
     if (!container) return;
     const fleets = window.globalSavedFleetsCache || [];
     const allTemplates = (typeof shipTemplatesList !== 'undefined' ? shipTemplatesList : []).concat(window.secretShipTemplatesList || []);
-    const tmplOptionsHtml = allTemplates.map(t => `<option value="${t.id}">${t.name}${t.is_secret ? ' 🔒' : ''}</option>`).join('') || '<option value="">-- No templates designed --</option>';
+    const tmplOptionsHtml = allTemplates.map(t => `<option value="${t.id}">${window.escapeHtml(t.name)}${t.is_secret ? ' 🔒' : ''}</option>`).join('') || '<option value="">-- No templates designed --</option>';
 
     if (fleets.length === 0) {
         container.innerHTML = '<span style="font-size:9px; color:#6b826a;">No saved fleets yet.</span>';
@@ -1769,7 +1769,7 @@ window.renderSavedFleetsPanel = function() {
             : members.map(m => {
                 const t = findAnyTemplateById(m.template_id);
                 return `<div style="display:flex; justify-content:space-between; align-items:center; padding:2px 0; font-size:9px;">
-                    <span style="color:#d4c5a9;">${t ? t.name : '(deleted template)'}${t && t.is_secret ? ' 🔒' : ''}</span>
+                    <span style="color:#d4c5a9;">${window.escapeHtml(t ? t.name : '(deleted template)')}${t && t.is_secret ? ' 🔒' : ''}</span>
                     <div style="display:flex; gap:3px; align-items:center;">
                         <button onclick="window.updateFleetMemberQty('${fleet.id}', '${m.template_id}', -1)" style="width:18px; padding:1px; margin:0; font-size:9px;">-</button>
                         <span style="min-width:14px; text-align:center; color:#ffaaaa;">${m.quantity}x</span>
@@ -1781,7 +1781,7 @@ window.renderSavedFleetsPanel = function() {
         return `
             <div class="note-card" style="border-color:#c778dd;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <strong style="color:#c778dd; font-size:12px;">${fleet.name}</strong>
+                    <strong style="color:#c778dd; font-size:12px;">${window.escapeHtml(fleet.name)}</strong>
                     <button class="layer-del" onclick="window.deleteSavedFleet('${fleet.id}')" style="padding:3px 6px; font-size:9px;">✕ DELETE FLEET</button>
                 </div>
                 <div style="margin-top:6px;">${memberRowsHtml}</div>

@@ -1004,9 +1004,9 @@ const renderBattleMapPanelCore = function() {
                 // get no suffix.
                 const otherOwnerIds = (isDm && !window.vesselHasOwner(m, currentUserId)) ? window.vesselOwnerIds(m) : [];
                 const otherOwnerNames = otherOwnerIds.map(id => (onlineUsersMap[id] || [])[0]).filter(Boolean).map(p => p.username);
-                const ownerSuffix = otherOwnerNames.length ? ` <span style="color:#6b826a;">— ${otherOwnerNames.join('/')}</span>` : '';
+                const ownerSuffix = otherOwnerNames.length ? ` <span style="color:#6b826a;">— ${window.escapeHtml(otherOwnerNames.join('/'))}</span>` : '';
                 return `<div style="display:flex; justify-content:space-between; align-items:center; padding:4px 6px; background:#030403; border:1px solid ${armed ? '#00e5a3' : '#3c4e36'}; border-radius:2px;">
-                    <span style="font-size:9px; color:#d4c5a9;">${m.name}${ownerSuffix}</span>
+                    <span style="font-size:9px; color:#d4c5a9;">${window.escapeHtml(m.name)}${ownerSuffix}</span>
                     ${armed
                         ? `<button class="layer-edit" onclick="window.cancelTokenPlacement()" style="font-size:8px; padding:2px 6px;">CANCEL</button>`
                         : `<button class="btn-deploy" onclick="window.armTokenForPlacement('${m.id}')" style="font-size:8px; padding:2px 6px;">+ PLACE</button>`}
@@ -1024,7 +1024,7 @@ const renderBattleMapPanelCore = function() {
         const allTemplates = (typeof shipTemplatesList !== 'undefined' ? shipTemplatesList : []).concat(window.secretShipTemplatesList || []);
         tmplSelect.innerHTML = allTemplates.length === 0
             ? '<option value="">-- No templates designed --</option>'
-            : allTemplates.map(t => `<option value="${t.id}">${t.name}${t.is_secret ? ' 🔒' : ''}</option>`).join('');
+            : allTemplates.map(t => `<option value="${t.id}">${window.escapeHtml(t.name)}${t.is_secret ? ' 🔒' : ''}</option>`).join('');
     }
 
     // --- DM saved-fleet deploy select ---
@@ -1033,7 +1033,7 @@ const renderBattleMapPanelCore = function() {
         const fleets = window.globalSavedFleetsCache || [];
         fleetSelect.innerHTML = fleets.length === 0
             ? '<option value="">-- No saved fleets --</option>'
-            : fleets.map(f => `<option value="${f.id}">${f.name} (${(f.members || []).reduce((n, m) => n + (m.quantity || 1), 0)} vessels)</option>`).join('');
+            : fleets.map(f => `<option value="${f.id}">${window.escapeHtml(f.name)} (${(f.members || []).reduce((n, m) => n + (m.quantity || 1), 0)} vessels)</option>`).join('');
     }
 
     // --- Ship-status cards (weapons + health); see window.renderBattleShipCards
@@ -1058,7 +1058,7 @@ const renderBattleMapPanelCore = function() {
             });
             ordnanceContainer.innerHTML = Object.values(groups).map(g => {
                 const countLabel = g.split ? ` (${g.count}/6 payloads)` : '';
-                return `<div style="padding:2px 0;">${g.source_weapon_name} from ${g.source_vessel_name} → ${g.target_vessel_name}${countLabel} — impact in ${g.turns_remaining} round${g.turns_remaining === 1 ? '' : 's'}</div>`;
+                return `<div style="padding:2px 0;">${window.escapeHtml(g.source_weapon_name)} from ${window.escapeHtml(g.source_vessel_name)} → ${window.escapeHtml(g.target_vessel_name)}${countLabel} — impact in ${g.turns_remaining} round${g.turns_remaining === 1 ? '' : 's'}</div>`;
             }).join('');
         }
     }

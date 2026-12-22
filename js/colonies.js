@@ -93,9 +93,9 @@ window.renderColoniesPanel = window.withAfterHooks('colonies-rendered', function
                 <div class="note-card">
                     <div style="display:flex; justify-content:space-between; align-items:flex-start;">
                         <div>
-                            <strong style="color:#ffaa00; font-size:12px;">${c.name}</strong>${mfgBadge}${infraBadge}
-                            <p style="margin:2px 0 0 0; font-size:10px; color:#d4c5a9;">POP: ${Number(c.population || 0).toLocaleString()} &nbsp;·&nbsp; MORALE: <span style="color:${moraleColor};">${c.morale}</span></p>
-                            <p style="margin:2px 0 0 0; font-size:10px; color:#6b826a;">Producing: ${c.resource_output || 0}x ${c.resource_type || 'Unspecified'} / day (auto, accumulates in storage)${infraNote}</p>
+                            <strong style="color:#ffaa00; font-size:12px;">${window.escapeHtml(c.name)}</strong>${mfgBadge}${infraBadge}
+                            <p style="margin:2px 0 0 0; font-size:10px; color:#d4c5a9;">POP: ${Number(c.population || 0).toLocaleString()} &nbsp;·&nbsp; MORALE: <span style="color:${moraleColor};">${window.escapeHtml(c.morale)}</span></p>
+                            <p style="margin:2px 0 0 0; font-size:10px; color:#6b826a;">Producing: ${window.escapeHtml(c.resource_output || 0)}x ${window.escapeHtml(c.resource_type || 'Unspecified')} / day (auto, accumulates in storage)${infraNote}</p>
                         </div>
                         <div style="display:flex; gap:4px;">
                             ${window.renderReorderArrows('colonies', ordered, c.id, 'moveColonyOrder')}
@@ -127,7 +127,7 @@ window.renderColoniesPanel = window.withAfterHooks('colonies-rendered', function
             // the current pick when the list is rebuilt.
             const prev = sel.value;
             const allowed = globalShipMarkersCache.filter(m => typeof window.canAccessVesselDeck !== 'function' || window.canAccessVesselDeck(m));
-            sel.innerHTML = allowed.map(m => `<option value="${m.id}">${m.name}</option>`).join('') || '<option value="">No accessible vessels</option>';
+            sel.innerHTML = allowed.map(m => `<option value="${window.escapeHtml(m.id)}">${window.escapeHtml(m.name)}</option>`).join('') || '<option value="">No accessible vessels</option>';
             if (prev && allowed.some(m => m.id === prev)) sel.value = prev;
         });
     }
@@ -144,9 +144,9 @@ window.renderColonyStorageList = function(colonyId, cargo) {
     ['expendables', 'perishables', 'misc'].forEach(bucket => {
         (cargo[bucket] || []).forEach(item => {
             const safeName = (item.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-            rows.push(`<div class="colony-cargo-row" data-colony-id="${colonyId}" data-cargo-name="${String(item.name || '').replace(/"/g, '&quot;')}" style="display:flex; justify-content:space-between; align-items:center; gap:4px; font-size:9px; padding:2px 0;">
-                <span style="color:#d4c5a9;">${item.qty}x ${item.name} <span style="color:#6b826a;">(${item.unit || 'Units'})</span></span>
-                <button class="layer-edit" onclick="window.pickupColonyStorageItem('${colonyId}', '${bucket}', '${safeName}')" style="padding:1px 5px; font-size:8px;" title="Pick up this stack to the selected vessel">↑ PICK UP</button>
+            rows.push(`<div class="colony-cargo-row" data-colony-id="${colonyId}" data-cargo-name="${window.escapeHtml(item.name || '')}" style="display:flex; justify-content:space-between; align-items:center; gap:4px; font-size:9px; padding:2px 0;">
+                <span style="color:#d4c5a9;">${window.escapeHtml(item.qty)}x ${window.escapeHtml(item.name)} <span style="color:#6b826a;">(${window.escapeHtml(item.unit || 'Units')})</span></span>
+                <button class="layer-edit" onclick="window.pickupColonyStorageItem('${colonyId}', '${bucket}', '${window.escapeHtml(safeName)}')" style="padding:1px 5px; font-size:8px;" title="Pick up this stack to the selected vessel">↑ PICK UP</button>
             </div>`);
         });
     });
@@ -356,9 +356,9 @@ window.populateFleetFormSelects = function() {
     // fallback for "no vessels exist" — without it, a fleet group could
     // never be created unlinked once any vessel existed, since the select
     // always defaults to whichever vessel happens to be first in the list.
-    if (shipSel) shipSel.innerHTML = '<option value="">— Unassigned —</option>' + globalShipMarkersCache.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+    if (shipSel) shipSel.innerHTML = '<option value="">— Unassigned —</option>' + globalShipMarkersCache.map(m => `<option value="${m.id}">${window.escapeHtml(m.name)}</option>`).join('');
     const routeSel = document.getElementById('new-fleet-route');
-    if (routeSel) routeSel.innerHTML = '<option value="">No Assigned Route</option>' + globalHyperlanesCache.map(r => `<option value="${r.id}">${r.name || 'Unnamed Route'}</option>`).join('');
+    if (routeSel) routeSel.innerHTML = '<option value="">No Assigned Route</option>' + globalHyperlanesCache.map(r => `<option value="${r.id}">${window.escapeHtml(r.name || 'Unnamed Route')}</option>`).join('');
 };
 
 window.locateFleetShip = function(shipId) {
@@ -387,7 +387,7 @@ window.renderFleetGroupsPanel = window.withAfterHooks('fleet-groups-rendered', f
                 if (ship.docked_to) {
                     const master = globalShipMarkersCache.find(m => m.id === ship.docked_to);
                     dockingLine = `<div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:9px; color:#a2c4f5;">
-                        <span>🔗 Docked to ${master ? master.name : 'Unknown'}</span>
+                        <span>🔗 Docked to ${window.escapeHtml(master ? master.name : 'Unknown')}</span>
                         <button class="layer-del" onclick="window.undockShip('${ship.id}')" style="padding:2px 6px; font-size:8px;">DETACH</button>
                     </div>`;
                 } else {
@@ -395,7 +395,7 @@ window.renderFleetGroupsPanel = window.withAfterHooks('fleet-groups-rendered', f
                     if (otherShips.length > 0) {
                         dockingLine = `<div style="display:flex; gap:4px; margin-top:6px;">
                             <label for="fleet-dock-select-${f.id}" style="display:none;">Dock To</label>
-                            <select id="fleet-dock-select-${f.id}" style="flex:1; margin:0; font-size:9px; padding:3px;">${otherShips.map(s => `<option value="${s.id}">${s.name}</option>`).join('')}</select>
+                            <select id="fleet-dock-select-${f.id}" style="flex:1; margin:0; font-size:9px; padding:3px;">${otherShips.map(s => `<option value="${s.id}">${window.escapeHtml(s.name)}</option>`).join('')}</select>
                             <button class="btn-reveal" onclick="window.dockShipToMaster('${ship.id}', document.getElementById('fleet-dock-select-${f.id}').value)" style="width:auto; margin:0; padding:3px 7px; font-size:9px;">🔗 DOCK</button>
                         </div>`;
                     }
@@ -412,7 +412,7 @@ window.renderFleetGroupsPanel = window.withAfterHooks('fleet-groups-rendered', f
             let productionLine = '';
             if (f.production_resource_type && f.production_base_output > 0) {
                 if (!ship) {
-                    productionLine = `<p style="margin:2px 0 0 0; font-size:10px; color:#ff6b6b;">⚠ Production configured (${f.production_base_output}x ${f.production_resource_type} / day) but no vessel is linked — nothing will actually be delivered.</p>`;
+                    productionLine = `<p style="margin:2px 0 0 0; font-size:10px; color:#ff6b6b;">⚠ Production configured (${f.production_base_output}x ${window.escapeHtml(f.production_resource_type)} / day) but no vessel is linked — nothing will actually be delivered.</p>`;
                 } else {
                     let scaleNote = '';
                     const mfgDeck = (ship.ship_decks || []).find(d => d.type === 'manufacturing');
@@ -421,7 +421,7 @@ window.renderFleetGroupsPanel = window.withAfterHooks('fleet-groups-rendered', f
                         const effective = Math.round(f.production_base_output * scale);
                         scaleNote = ` &nbsp;·&nbsp; Effective: ${effective}/day (Manufacturing deck ${Math.round(scale * 100)}%)`;
                     }
-                    productionLine = `<p style="margin:2px 0 0 0; font-size:10px; color:#c9962f;">⚙ Producing: ${f.production_base_output}x ${f.production_resource_type} / day${scaleNote}</p>`;
+                    productionLine = `<p style="margin:2px 0 0 0; font-size:10px; color:#c9962f;">⚙ Producing: ${f.production_base_output}x ${window.escapeHtml(f.production_resource_type)} / day${scaleNote}</p>`;
                 }
             }
 
@@ -429,9 +429,9 @@ window.renderFleetGroupsPanel = window.withAfterHooks('fleet-groups-rendered', f
                 <div class="note-card">
                     <div style="display:flex; justify-content:space-between; align-items:flex-start;">
                         <div>
-                            <strong style="color:#00e1ff; font-size:12px;">${f.name}</strong>
-                            <p style="margin:2px 0 0 0; font-size:10px;">STATUS: <span style="color:${statusColors[f.status] || '#d4c5a9'};">${f.status}</span></p>
-                            <p style="margin:2px 0 0 0; font-size:10px; color:#6b826a;">Vessel: ${ship ? ship.name : '— Unassigned —'} ${route ? `&nbsp;·&nbsp; Route: ${route.name || 'Unnamed'}` : ''}</p>
+                            <strong style="color:#00e1ff; font-size:12px;">${window.escapeHtml(f.name)}</strong>
+                            <p style="margin:2px 0 0 0; font-size:10px;">STATUS: <span style="color:${statusColors[f.status] || '#d4c5a9'};">${window.escapeHtml(f.status)}</span></p>
+                            <p style="margin:2px 0 0 0; font-size:10px; color:#6b826a;">Vessel: ${window.escapeHtml(ship ? ship.name : '— Unassigned —')} ${route ? `&nbsp;·&nbsp; Route: ${window.escapeHtml(route.name || 'Unnamed')}` : ''}</p>
                             ${productionLine}
                         </div>
                         <div style="display:flex; gap:4px;">
@@ -559,10 +559,10 @@ window.deleteFleetGroup = async function(id) {
         // saving edits on an already-unlinked fleet group would silently
         // re-link it to whichever vessel happens to be first in the list
         // (the select can't actually represent "no selection" otherwise).
-        document.getElementById('fleet-edit-ship').innerHTML = '<option value="">— Unassigned —</option>' + globalShipMarkersCache.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+        document.getElementById('fleet-edit-ship').innerHTML = '<option value="">— Unassigned —</option>' + globalShipMarkersCache.map(m => `<option value="${m.id}">${window.escapeHtml(m.name)}</option>`).join('');
         document.getElementById('fleet-edit-ship').value = fleet.linked_ship_id || '';
         document.getElementById('fleet-edit-status').value = fleet.status || 'Standby';
-        document.getElementById('fleet-edit-route').innerHTML = '<option value="">No Assigned Route</option>' + globalHyperlanesCache.map(r => `<option value="${r.id}">${r.name || 'Unnamed Route'}</option>`).join('');
+        document.getElementById('fleet-edit-route').innerHTML = '<option value="">No Assigned Route</option>' + globalHyperlanesCache.map(r => `<option value="${r.id}">${window.escapeHtml(r.name || 'Unnamed Route')}</option>`).join('');
         document.getElementById('fleet-edit-route').value = fleet.patrol_hyperlane_id || '';
         document.getElementById('fleet-edit-production-type').value = fleet.production_resource_type || '';
         document.getElementById('fleet-edit-production-output').value = fleet.production_base_output || 0;
