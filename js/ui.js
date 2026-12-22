@@ -1067,8 +1067,8 @@ window.renderPerksPanel = function() {
     const sec1PickerListHtml = sec1Available.length === 0
         ? '<span style="font-size:9px; color:#6b826a;">No unpicked specializations available.</span>'
         : sec1Available.map(p => `<label style="display:flex; align-items:flex-start; gap:5px; font-size:10px; color:#d4c5a9; padding:2px 0; cursor:pointer;">
-            <input type="checkbox" class="perk-sec1-check" value="${p.id}" style="margin-top:2px;">
-            <span><strong>${p.name}</strong>${p.description ? ` <span style="color:#6b826a; font-size:9px;">— ${p.description}</span>` : ''}</span>
+            <input type="checkbox" class="perk-sec1-check" value="${window.escapeHtml(p.id)}" style="margin-top:2px;">
+            <span><strong>${window.escapeHtml(p.name)}</strong>${p.description ? ` <span style="color:#6b826a; font-size:9px;">— ${window.escapeHtml(p.description)}</span>` : ''}</span>
         </label>`).join('');
 
     // Bug fix (bug hunt, this session): a deleted perk definition leaves a
@@ -1085,8 +1085,8 @@ window.renderPerksPanel = function() {
         const desc = def ? (def.description || '') : '';
         sec1Html += `<div style="background:#030403; padding:6px; border:1px solid #3c4e36; border-radius:2px; margin-bottom:4px; display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
             <div style="flex:1;">
-                <strong style="color:${def ? '#00e5a3' : '#6b826a'}; font-size:11px;">${name}</strong>
-                <div style="font-size:9px; color:#6b826a;">${desc}</div>
+                <strong style="color:${def ? '#00e5a3' : '#6b826a'}; font-size:11px;">${window.escapeHtml(name)}</strong>
+                <div style="font-size:9px; color:#6b826a;">${window.escapeHtml(desc)}</div>
             </div>
             <button onclick="window.removeSection1Perk('${p.id}')" title="Remove specialization" style="width:auto; margin:0; padding:2px 6px; font-size:9px; border-color:#ff6b6b; color:#ff6b6b;">✕</button>
         </div>`;
@@ -1098,8 +1098,8 @@ window.renderPerksPanel = function() {
         const name = def ? def.name : 'Unknown (deleted perk)';
         const desc = def ? (def.description || '') : '';
         sec2Html += `<div style="background:#030403; padding:6px; border:1px solid #3c4e36; border-radius:2px; margin-bottom:4px;">
-            <strong style="color:${def ? '#ffaa00' : '#6b826a'}; font-size:11px;">${name}</strong>
-            <div style="font-size:9px; color:#6b826a;">${desc}</div>
+            <strong style="color:${def ? '#ffaa00' : '#6b826a'}; font-size:11px;">${window.escapeHtml(name)}</strong>
+            <div style="font-size:9px; color:#6b826a;">${window.escapeHtml(desc)}</div>
         </div>`;
     });
 
@@ -1167,7 +1167,7 @@ window.renderAugmentSlots = function() {
         const installed = augments.filter(ca => ca.slot === slot);
         const choices = typeof window.getApprovedAugmentsForSlot === 'function' ? window.getApprovedAugmentsForSlot(slot) : [];
         let pickerOptions = '<option value="">— No catalog augment / narrative only —</option>';
-        choices.forEach(a => { pickerOptions += `<option value="${a.id}">${a.name}${a.augment_type ? ` (${window.augmentTypeLabel(a)})` : ''}</option>`; });
+        choices.forEach(a => { pickerOptions += `<option value="${a.id}">${window.escapeHtml(a.name)}${a.augment_type ? ` (${window.escapeHtml(window.augmentTypeLabel(a))})` : ''}</option>`; });
 
         let installedHtml = installed.length === 0 ? '<span style="font-size:9px; color:#6b826a;">Nothing installed.</span>' : '';
         installed.forEach(ca => {
@@ -1175,10 +1175,10 @@ window.renderAugmentSlots = function() {
             const title = def ? def.name : (ca.notes ? '(uncatalogued)' : 'Unknown');
             installedHtml += `<div style="background:#030403; padding:5px 6px; border:1px solid #3c4e36; border-radius:2px; margin-bottom:3px; display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
                 <div style="flex:1;">
-                    ${def ? `<strong style="color:#00e5a3; font-size:10px;">${def.name}</strong>` : `<strong style="color:#6b826a; font-size:10px;">${title}</strong>`}
-                    ${def && def.augment_type ? `<span style="font-size:8px; letter-spacing:0.12em; color:${window.AUGMENT_TYPE_COLORS[def.augment_type] || '#6b826a'};"> ${window.augmentTypeLabel(def).toUpperCase()}</span>` : ''}
-                    ${def && typeof window.augmentRecoveryPerk === 'function' && window.augmentRecoveryPerk(myProf, def) ? `<div style="font-size:9px; color:#c9962f;">Recovers from this surgery twice as fast (${window.augmentRecoveryPerk(myProf, def)})</div>` : ''}
-                    ${ca.notes ? `<div style="font-size:9px; color:#d4c5a9;">${ca.notes}</div>` : ''}
+                    ${def ? `<strong style="color:#00e5a3; font-size:10px;">${window.escapeHtml(def.name)}</strong>` : `<strong style="color:#6b826a; font-size:10px;">${window.escapeHtml(title)}</strong>`}
+                    ${def && def.augment_type ? `<span style="font-size:8px; letter-spacing:0.12em; color:${window.AUGMENT_TYPE_COLORS[def.augment_type] || '#6b826a'};"> ${window.escapeHtml(window.augmentTypeLabel(def).toUpperCase())}</span>` : ''}
+                    ${def && typeof window.augmentRecoveryPerk === 'function' && window.augmentRecoveryPerk(myProf, def) ? `<div style="font-size:9px; color:#c9962f;">Recovers from this surgery twice as fast (${window.escapeHtml(window.augmentRecoveryPerk(myProf, def))})</div>` : ''}
+                    ${ca.notes ? `<div style="font-size:9px; color:#d4c5a9;">${window.escapeHtml(ca.notes)}</div>` : ''}
                 </div>
                 <button onclick="window.removeCharacterAugment('${ca.id}')" title="Remove" style="width:auto; margin:0; padding:2px 6px; font-size:9px; border-color:#ff6b6b; color:#ff6b6b;">✕</button>
             </div>`;
@@ -1251,7 +1251,7 @@ window.renderGearLoadout = function() {
 
     const choices = typeof window.getApprovedGear === 'function' ? window.getApprovedGear() : [];
     let pickerOptions = '<option value="">— No catalog gear / narrative only —</option>';
-    choices.forEach(g => { pickerOptions += `<option value="${g.id}">${g.name}</option>`; });
+    choices.forEach(g => { pickerOptions += `<option value="${g.id}">${window.escapeHtml(g.name)}</option>`; });
 
     let installedHtml = gear.length === 0 ? '<span style="font-size:9px; color:#6b826a;">Nothing in your loadout.</span>' : '';
     gear.forEach(cg => {
@@ -1262,9 +1262,9 @@ window.renderGearLoadout = function() {
         const qtyHtml = qty !== 1 ? ` <span class="gear-qty" style="font-size:10px; color:#d4c5a9;">×${+qty.toFixed(2)}</span>` : '';
         installedHtml += `<div class="gear-row" data-gear-id="${cg.id}" style="background:#030403; padding:5px 6px; border:1px solid ${cg.equipped ? '#3c4e36' : '#6b826a'}; border-radius:2px; margin-bottom:3px; display:flex; justify-content:space-between; align-items:flex-start; gap:6px; ${cg.equipped ? '' : 'opacity:0.6;'}">
             <div style="flex:1;">
-                ${def ? `<strong style="color:#00e5a3; font-size:10px;">${def.name}</strong>` : `<strong style="color:#6b826a; font-size:10px;">${title}</strong>`}${qtyHtml}
+                ${def ? `<strong style="color:#00e5a3; font-size:10px;">${window.escapeHtml(def.name)}</strong>` : `<strong style="color:#6b826a; font-size:10px;">${window.escapeHtml(title)}</strong>`}${qtyHtml}
                 ${!cg.equipped ? '<span style="font-size:8px; color:#6b826a;"> (stowed — not contributing bonuses)</span>' : ''}
-                ${cg.notes ? `<div style="font-size:9px; color:#d4c5a9;">${cg.notes}</div>` : ''}
+                ${cg.notes ? `<div style="font-size:9px; color:#d4c5a9;">${window.escapeHtml(cg.notes)}</div>` : ''}
             </div>
             <div style="display:flex; gap:3px; flex-shrink:0;">
                 <button onclick="window.toggleCharacterGearEquipped('${cg.id}')" title="${cg.equipped ? 'Stow' : 'Equip'}" style="width:auto; margin:0; padding:2px 6px; font-size:9px;">${cg.equipped ? 'STOW' : 'EQUIP'}</button>
@@ -1395,10 +1395,10 @@ window.renderCrewRoster = function() {
             html += `
                 <div class="note-card" style="border-color:#ff6b6b; padding:10px;">
                     <div style="display:flex; gap:10px; align-items:flex-start;">
-                        <img src="${p.avatar_url || ''}" style="width:40px; height:40px; border:1px solid #3c4e36; background:#040605; object-fit:cover;">
+                        <img src="${window.escapeHtml(p.avatar_url || '')}" style="width:40px; height:40px; border:1px solid #3c4e36; background:#040605; object-fit:cover;">
                         <div style="flex:1;">
                             <div style="display:flex; justify-content:space-between; align-items:center;">
-                                <div><strong style="color:#00e5a3; font-size:14px;">${char.name || p.username || 'Unknown'}</strong></div>
+                                <div><strong style="color:#00e5a3; font-size:14px;">${window.escapeHtml(char.name || p.username || 'Unknown')}</strong></div>
                                 <div style="display:flex; gap:4px;">
                                     <button class="btn-reveal" onclick="window.openDmSheetEditor('${p.id}')" style="font-size:9px; padding:2px 6px; border-color:#ff6b6b; color:#ff6b6b;">EDIT SHEET</button>
                                     <button class="btn-reveal" onclick="window.snapToCommander('${p.id}')" style="font-size:9px; padding:2px 6px;">LOCATE VESSEL</button>
@@ -1415,7 +1415,7 @@ window.renderCrewRoster = function() {
                                 <div><label style="font-size:9px; color:#c9962f;">DR</label><input type="number" id="dm-edit-dr-${p.id}" value="${char.dr || 0}" style="font-size:10px; padding:2px; margin:0;"></div>
                             </div>
                             <label style="font-size:9px; color:#6b826a; margin-top:6px; display:block;">Misc. Inventory Override:</label>
-                            <textarea id="dm-edit-assets-${p.id}" rows="2" style="font-size:10px; margin:2px 0;">${char.assets || ''}</textarea>
+                            <textarea id="dm-edit-assets-${p.id}" rows="2" style="font-size:10px; margin:2px 0;">${window.escapeHtml(char.assets || '')}</textarea>
                             <button class="btn-reveal" onclick="window.dmUpdatePlayerStats('${p.id}')" style="width:100%; font-size:9px; margin-top:4px; border-color:#ff6b6b; color:#ff6b6b;">APPLY OVERRIDE</button>
                             <div style="margin-top:8px; border-top:1px solid #3c4e36; padding-top:6px;">
                                 <label style="font-size:9px; color:#6b826a; display:block; margin-bottom:2px;">Award Perk(s):</label>
@@ -1425,7 +1425,7 @@ window.renderCrewRoster = function() {
                                     const awardable = approvedSec2.filter(pk => !heldIds.has(pk.id));
                                     return awardable.length === 0
                                         ? '<span style="font-size:9px; color:#6b826a;">No unheld approved perks.</span>'
-                                        : awardable.map(pk => `<label style="display:flex; align-items:center; gap:4px; font-size:9px; color:#d4c5a9; padding:1px 0; cursor:pointer;"><input type="checkbox" class="dm-award-perk-check-${p.id}" value="${pk.id}">${pk.name}</label>`).join('');
+                                        : awardable.map(pk => `<label style="display:flex; align-items:center; gap:4px; font-size:9px; color:#d4c5a9; padding:1px 0; cursor:pointer;"><input type="checkbox" class="dm-award-perk-check-${p.id}" value="${pk.id}">${window.escapeHtml(pk.name)}</label>`).join('');
                                 })()}</div>
                                 <button class="btn-deploy" onclick="window.awardSection2Perk('${p.id}')" style="width:100%; margin-top:4px; padding:4px 8px; font-size:9px;">AWARD SELECTED</button>
                             </div>
@@ -1437,9 +1437,9 @@ window.renderCrewRoster = function() {
             html += `
                 <div class="note-card" style="padding:10px;">
                     <div style="display:flex; gap:10px; align-items:center;">
-                        <img src="${p.avatar_url || ''}" style="width:40px; height:40px; border:1px solid #3c4e36; background:#040605; object-fit:cover;">
+                        <img src="${window.escapeHtml(p.avatar_url || '')}" style="width:40px; height:40px; border:1px solid #3c4e36; background:#040605; object-fit:cover;">
                         <div style="flex:1;">
-                            <strong style="color:#00e5a3; font-size:14px;">${char.name || p.username || 'Unknown'}</strong><br>
+                            <strong style="color:#00e5a3; font-size:14px;">${window.escapeHtml(char.name || p.username || 'Unknown')}</strong><br>
                             <span style="color:#6b826a; font-size:10px;">Injuries: ${char.vitality || 0} | Stress: ${char.stress || 0} | Shield: ${char.shield_current || 0}/${char.shield_max || 0}</span>
                         </div>
                     </div>
@@ -1571,7 +1571,7 @@ window.renderCodexMatrix = function() {
                 </div>
                 <p style="margin:8px 0 4px 0; font-size:11px; color:#d4c5a9; line-height:1.5; max-height:80px; overflow:hidden; text-overflow:ellipsis;">${window.escapeHtml(e.content || '')}</p>
                 ${docHtml}
-                <span class="author-tag">author: ${authorName}</span>
+                <span class="author-tag">author: ${window.escapeHtml(authorName)}</span>
             </div>
         `;
     });
@@ -1869,7 +1869,7 @@ window.openCodexAttachment = function(id) {
     // full-size popup as images, instead of a new browser tab.
     if (entry.doc_type === 'image' && window.isMediaRef(entry.doc_data)) { window.openImageLightbox(entry.doc_data, entry.doc_name || entry.title || ''); return; }
     if (entry.doc_type === 'image' || entry.doc_type === 'pdf') {
-        const win = window.open(); if (!win) { alert('Your browser blocked the popup -- allow popups for this site to view attachments.'); return; } win.document.write(`<iframe src="${entry.doc_data}" frameborder="0" style="border:0; top:0; left:0; bottom:0; right:0; width:100%; height:100%;" allowfullscreen></iframe>`);
+        const win = window.open(); if (!win) { alert('Your browser blocked the popup -- allow popups for this site to view attachments.'); return; } win.document.write(`<iframe src="${window.escapeHtml(entry.doc_data)}" frameborder="0" style="border:0; top:0; left:0; bottom:0; right:0; width:100%; height:100%;" allowfullscreen></iframe>`);
     } else {
         const blob = new Blob([entry.doc_data], { type: 'text/plain;charset=utf-8' }); const url = URL.createObjectURL(blob);
         const a = document.createElement('a'); a.href = url; a.download = entry.doc_name || 'document.txt'; a.click(); URL.revokeObjectURL(url);
@@ -1982,14 +1982,14 @@ window.renderCampaignObjectives = function() {
         html += `
             <div class="note-card" style="border-color:${obj.completed ? '#00e5a3' : '#3c4e36'}; opacity:${obj.completed ? '0.7' : '1'};">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <strong style="color:${obj.completed ? '#00e5a3' : '#00e5a3'}; font-size:11px; text-decoration:${obj.completed ? 'line-through' : 'none'};">${obj.title}</strong>
+                    <strong style="color:${obj.completed ? '#00e5a3' : '#00e5a3'}; font-size:11px; text-decoration:${obj.completed ? 'line-through' : 'none'};">${window.escapeHtml(obj.title)}</strong>
                     <div style="display:flex; gap:6px;">
                         ${window.renderReorderArrows('objectives', ordered, obj.id, 'moveObjectiveOrder')}
                         <button class="layer-edit" onclick="window.toggleObjectiveComplete('${obj.id}', ${obj.completed})" style="font-size:9px;">${obj.completed ? 'Undo' : 'Complete'}</button>
                         <button class="layer-del" onclick="window.deleteCampaignObjective('${obj.id}')" style="font-size:9px;">X</button>
                     </div>
                 </div>
-                <p style="margin:4px 0 0 0; font-size:10px; color:#d4c5a9;">${obj.description || ''}</p>
+                <p style="margin:4px 0 0 0; font-size:10px; color:#d4c5a9;">${window.escapeHtml(obj.description || '')}</p>
             </div>
         `;
     });
@@ -2034,15 +2034,15 @@ window.renderTerminalNotes = function() {
         html += `
             <div class="note-card" style="border-color:${isAudit ? '#ff3333' : '#3c4e36'};">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-                    <strong style="color:#00e5a3; font-size:11px;">${n.title} ${auditTag}</strong>
+                    <strong style="color:#00e5a3; font-size:11px;">${window.escapeHtml(n.title)} ${auditTag}</strong>
                     <div style="display:flex; gap:4px;">
                         ${window.renderReorderArrows('notes', ordered, n.id, 'moveNoteOrder')}
                         <button class="layer-edit" onclick="window.openNoteFullscreen('${n.id}')" style="font-size:8px;">⛶ FULL</button>
                         ${isMine || currentUserRole === 'dm' ? `<button class="layer-edit" onclick="window.editNote('${n.id}')" style="font-size:8px;">Edit</button><button class="layer-del" onclick="window.deleteNote('${n.id}')" style="font-size:8px;">X</button>` : ''}
                     </div>
                 </div>
-                <p style="margin:4px 0 2px 0; font-size:10px; color:#d4c5a9; white-space:pre-wrap; max-height:40px; overflow:hidden; text-overflow:ellipsis;">${n.content || ''}</p>
-                <span class="author-tag">scope: ${n.share_scope} · author: ${allProfiles.find(p=>p.id===n.author_id)?.username || 'Unknown'}</span>
+                <p style="margin:4px 0 2px 0; font-size:10px; color:#d4c5a9; white-space:pre-wrap; max-height:40px; overflow:hidden; text-overflow:ellipsis;">${window.escapeHtml(n.content || '')}</p>
+                <span class="author-tag">scope: ${window.escapeHtml(n.share_scope)} · author: ${window.escapeHtml(allProfiles.find(p=>p.id===n.author_id)?.username || 'Unknown')}</span>
             </div>
         `;
     });
@@ -2105,7 +2105,7 @@ window.renderCommsTabBar = function() {
         const key = `pm:${uid}`;
         const prof = allProfiles.find(p => p.id === uid);
         const name = prof ? (prof.username || 'Commander') : 'Unknown';
-        html += `<button class="comms-tab-btn ${window.activeCommsTab === key ? 'active' : ''} ${window.commsUnread[key] ? 'unread' : ''}" onclick="window.switchCommsTab('${key}')">🔒 ${name}<span class="comms-tab-close" title="Close (keeps the conversation, just hides the tab)" onclick="event.stopPropagation(); window.closePmTab('${uid}')">✕</span></button>`;
+        html += `<button class="comms-tab-btn ${window.activeCommsTab === key ? 'active' : ''} ${window.commsUnread[key] ? 'unread' : ''}" onclick="window.switchCommsTab('${key}')">🔒 ${window.escapeHtml(name)}<span class="comms-tab-close" title="Close (keeps the conversation, just hides the tab)" onclick="event.stopPropagation(); window.closePmTab('${uid}')">✕</span></button>`;
     });
 
     if (bar) bar.innerHTML = html;
@@ -2345,7 +2345,7 @@ window.renderChatFeed = function() {
 window.populateCommsRecipients = function() {
     const select = document.getElementById('comms-recipient'); if (!select) return;
     let html = '<option value="">+ New DM...</option>';
-    allProfiles.forEach(p => { if (p.id !== currentUserId) { html += `<option value="${p.id}">${p.username || 'Commander'}</option>`; } });
+    allProfiles.forEach(p => { if (p.id !== currentUserId) { html += `<option value="${p.id}">${window.escapeHtml(p.username || 'Commander')}</option>`; } });
     select.innerHTML = html;
 };
 
@@ -2437,7 +2437,7 @@ window.populateFactionSelect = function(selectId) {
     if (!select) return;
     let html = '<option value="">-- No Faction / Neutral --</option>';
     const factions = globalCodexEntriesCache.filter(e => e.category === 'factions');
-    factions.forEach(f => { html += `<option value="${f.title}">${f.title}</option>`; });
+    factions.forEach(f => { html += `<option value="${window.escapeHtml(f.title)}">${window.escapeHtml(f.title)}</option>`; });
     select.innerHTML = html;
 };
 window.populateTerritoryFactionSelect = function() { window.populateFactionSelect('territory-faction-select'); };
@@ -2452,11 +2452,11 @@ window.renderTerritoryList = function() {
         let displayFaction = t.faction_name ? t.faction_name.replace('[HIDDEN] ', '').replace('[HIDDEN]', '') : 'None';
         
         html += `
-            <div class="note-card" style="border-left: 3px solid ${t.color}; padding: 6px; margin-bottom: 4px;">
+            <div class="note-card" style="border-left: 3px solid ${window.escapeHtml(t.color)}; padding: 6px; margin-bottom: 4px;">
                 <div style="display: flex; justify-content: space-between; align-items: center;">
                     <div>
-                        <strong style="color: ${t.color}; font-size: 11px;">${t.name}</strong><br>
-                        <span style="font-size: 9px; color: #6b826a;">Faction: ${displayFaction}</span>
+                        <strong style="color: ${window.escapeHtml(t.color)}; font-size: 11px;">${window.escapeHtml(t.name)}</strong><br>
+                        <span style="font-size: 9px; color: #6b826a;">Faction: ${window.escapeHtml(displayFaction)}</span>
                     </div>
                     <div style="display: flex; gap: 4px;">
                         ${currentUserRole === 'dm' ? `
@@ -2508,12 +2508,12 @@ window.renderHyperlaneList = function() {
     if (!container) return;
     let html = '';
     globalHyperlanesCache.forEach(h => {
-        const factionTag = h.faction_name ? `<span style="font-size:9px; color:#6b826a;"> · ${h.faction_name}</span>` : '';
+        const factionTag = h.faction_name ? `<span style="font-size:9px; color:#6b826a;"> · ${window.escapeHtml(h.faction_name)}</span>` : '';
         html += `
-            <div class="note-card" style="border-left: 3px solid ${h.color || '#00e1ff'}; padding: 6px; margin-bottom: 4px;">
+            <div class="note-card" style="border-left: 3px solid ${window.escapeHtml(h.color || '#00e1ff')}; padding: 6px; margin-bottom: 4px;">
                 <div style="display: flex; justify-content: space-between; align-items: center;">
                     <div>
-                        <strong style="color: ${h.color || '#00e1ff'}; font-size: 11px;">${h.name || 'Trade Route'}</strong>${factionTag}<br>
+                        <strong style="color: ${window.escapeHtml(h.color || '#00e1ff')}; font-size: 11px;">${window.escapeHtml(h.name || 'Trade Route')}</strong>${factionTag}<br>
                         <span style="font-size: 9px; color: #6b826a;">${h.nodes?.length || 0} Jumps</span>
                     </div>
                     ${currentUserRole === 'dm' ? `<div style="display:flex; gap:4px;">
@@ -2557,9 +2557,9 @@ window.renderHazardDefinitionsPanel = function() {
             <div class="note-card" style="border-left: 3px solid ${color}; padding: 6px; margin-bottom: 4px;">
                 <div style="display: flex; justify-content: space-between; align-items: flex-start;">
                     <div>
-                        <strong style="color: ${color}; font-size: 11px;">${d.name}</strong>
-                        <div style="font-size:9px; color:#6b826a;">${d.hazard_type.replace('_', ' ').toUpperCase()} · Radius: ${d.default_radius}u · Intensity: ${d.default_intensity}</div>
-                        ${d.description ? `<div style="font-size:9px; color:#d4c5a9; margin-top:2px;">${d.description}</div>` : ''}
+                        <strong style="color: ${color}; font-size: 11px;">${window.escapeHtml(d.name)}</strong>
+                        <div style="font-size:9px; color:#6b826a;">${window.escapeHtml(d.hazard_type.replace('_', ' ').toUpperCase())} · Radius: ${window.escapeHtml(d.default_radius)}u · Intensity: ${window.escapeHtml(d.default_intensity)}</div>
+                        ${d.description ? `<div style="font-size:9px; color:#d4c5a9; margin-top:2px;">${window.escapeHtml(d.description)}</div>` : ''}
                     </div>
                     <div style="display:flex; gap:4px;">
                         <button class="layer-edit" onclick="window.openEditHazardDefinition('${d.id}')" style="font-size: 9px; padding: 2px 6px;">✎</button>
@@ -2630,7 +2630,7 @@ window.populateHazardDefSelect = function() {
     const sel = document.getElementById('new-hazard-def');
     if (!sel) return;
     sel.innerHTML = '<option value="">— Ad-hoc (no catalog blueprint) —</option>' +
-        (window.hazardDefinitionsList || []).map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+        (window.hazardDefinitionsList || []).map(d => `<option value="${d.id}">${window.escapeHtml(d.name)}</option>`).join('');
 };
 
 // Target-system picker for hazard placement: a searchable autocomplete,
@@ -2683,7 +2683,7 @@ window.handleHazardSystemSearch = function(query) {
     if (results.length === 0) {
         dropdown.innerHTML = '<div class="search-result-item" style="cursor:default; color:#6b826a;">No matches</div>';
     } else {
-        dropdown.innerHTML = results.map((s, idx) => `<div class="search-result-item" onclick="window.selectHazardTargetSystem(${idx})">${s.name} ${s.isCustom ? '<span style="color:#00e5a3; font-size:9px;">[CUSTOM]</span>' : '<span style="color:#6b826a; font-size:9px;">[GALAXY]</span>'}</div>`).join('');
+        dropdown.innerHTML = results.map((s, idx) => `<div class="search-result-item" onclick="window.selectHazardTargetSystem(${idx})">${window.escapeHtml(s.name)} ${s.isCustom ? '<span style="color:#00e5a3; font-size:9px;">[CUSTOM]</span>' : '<span style="color:#6b826a; font-size:9px;">[GALAXY]</span>'}</div>`).join('');
     }
     dropdown.style.display = 'block';
 };
@@ -2785,14 +2785,14 @@ window.renderHazardZoneList = function() {
         // stopped being a FOW input this session. Every zone (tied or not)
         // is now hidden at tier 1 based on where it actually sits.
         const tieTag = hz.system_id
-            ? `<span style="color:#00e5a3;">🔗 Linked to: ${tiedSystem ? tiedSystem.name : 'Unknown system'} (informational only)</span>`
+            ? `<span style="color:#00e5a3;">🔗 Linked to: ${window.escapeHtml(tiedSystem ? tiedSystem.name : 'Unknown system')} (informational only)</span>`
             : `<span style="color:#6b826a;">Untied</span>`;
         html += `
             <div class="note-card" style="border-left: 3px solid ${color}; padding: 6px; margin-bottom: 4px;">
                 <div style="display: flex; justify-content: space-between; align-items: center;">
                     <div>
-                        <strong style="color: ${color}; font-size: 11px;">${hz.hazard_type.replace('_', ' ').toUpperCase()}</strong>
-                        <div style="font-size:9px; color:#6b826a;">Radius: ${hz.radius}u &nbsp;·&nbsp; Intensity: ${hz.intensity}</div>
+                        <strong style="color: ${color}; font-size: 11px;">${window.escapeHtml(hz.hazard_type.replace('_', ' ').toUpperCase())}</strong>
+                        <div style="font-size:9px; color:#6b826a;">Radius: ${window.escapeHtml(hz.radius)}u &nbsp;·&nbsp; Intensity: ${window.escapeHtml(hz.intensity)}</div>
                         <div style="font-size:9px; margin-top:2px;">${tieTag}</div>
                     </div>
                     <button class="layer-del" onclick="window.deleteHazardZone('${hz.id}')" style="font-size: 9px; padding: 2px 4px;">✕</button>
