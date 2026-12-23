@@ -375,9 +375,10 @@ window.wipeGalaxySlate = async function() {
 // out of order: at most one fetch in flight plus one trailing refresh.
 // Callers that `await` it get data at least as fresh as their own change.
 window.loadGalaxyData = window.coalesceAsync(async function() {
-    const { data: starData } = await db.from('star_systems').select('*');
+    // Both at once (2026-12-23): neither needs the other, so a refresh waits for one round trip.
+    const [{ data: starData }, { data: markerData }] = await Promise.all([
+        db.from('star_systems').select('*'), db.from('ship_markers').select('*')]);
     if (starData) globalDbSystemsCache = starData.map(s => ({ ...s, isCustom: true, size: s.size || 5.0, type: s.luminosity === 'Black Hole' ? 'Black Hole' : (s.hazard === 'Nebula' ? 'Nebula' : 'Star'), multiType: s.multiType || 'Single', custom_bodies: s.custom_bodies || [] }));
-    const { data: markerData } = await db.from('ship_markers').select('*');
     if (markerData) globalShipMarkersCache = markerData.map(m => ({ ...m, cargo_inventory: window.sanitizeCargo ? window.sanitizeCargo(m.cargo_inventory) : (m.cargo_inventory || {}), ship_weapons: m.ship_weapons || [], ship_decks: m.ship_decks || [] }));
     // Every custom star create/edit/delete reloads here, so the tracker
     // re-renders here rather than at each call site.
