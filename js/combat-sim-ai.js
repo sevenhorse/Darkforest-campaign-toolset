@@ -34,7 +34,7 @@ window.SIM_DRONES = {
 };
 window.SIM_LEVELS = {
     intake: { name: 'BASIC TRAINING', tokens: 2, aim: 1.5, dmg: 0.7, react: 0.8, pause: 1.5, budget: 0.8, alive: 7, camp: 6, dodge: 3.4, regen: 5, clock: 60, score: 0.6 },
-    standard: { name: 'WAR GAMES', tokens: 3, aim: 1.05, dmg: 0.88, react: 0.58, pause: 1, budget: 1.15, alive: 10, camp: 3.2, dodge: 1.9, regen: 6, clock: 44, score: 1 },
+    standard: { name: 'WAR GAMES', tokens: 4, aim: 0.95, dmg: 0.95, react: 0.5, pause: 0.92, budget: 1.3, alive: 11, camp: 3.2, dodge: 1.9, regen: 6, clock: 44, score: 1 },
     selection: { name: 'LIVE FIRE (shield never recharges)', tokens: 5, aim: 0.7, dmg: 1.25, react: 0.32, pause: 0.7, budget: 1.5, alive: 14, camp: 2.2, dodge: 1.2, regen: 0, clock: 28, score: 2 }
 };
 /* What each wave holds: a budget spent on a mix that opens up as the waves go by. */
@@ -97,13 +97,14 @@ window.simLob = function (W, a, b, g) {
 
 /* One step for the whole squad. c = { t, p, drones, fire, lob, aimLance, lance, ram } */
 window.simThink = function (B, c, dt) {
-    const W = B.W, L = B.L, p = c.p, t = c.t, head = { x: p.x, y: p.y + p.eye - 0.1, z: p.z }, mid = p.y + p.eye * 0.6, all = c.drones;
+    const W = B.W, L = B.L, lost = !!c.p.cloak, p = lost ? c.p.cloak : c.p, t = c.t, head = { x: p.x, y: p.y + p.eye - 0.1, z: p.z }, mid = p.y + p.eye * 0.6, all = c.drones;
     for (let i = 0; i < 260; i++) { const k = B.scan = (B.scan + 1) % W.T.length; if (ok(W, k % W.cols, (k / W.cols) | 0)) B.vis[k] = sees(W, (k % W.cols + 0.5) * S, 1.7, (((k / W.cols) | 0) + 0.5) * S, head) ? 1 : 0; }
     if (!B.spot || Math.hypot(B.spot.x - p.x, B.spot.z - p.z) > 2.6) { B.spot = { x: p.x, z: p.z }; B.still = 0; } else B.still += dt;
     B.shots = B.shots.filter(q => q > t); const free = () => B.shots.length < L.tokens + Math.floor((c.wave || 1) / 4), ax = -Math.sin(p.yaw) * Math.cos(p.pitch), ay = Math.sin(p.pitch), az = -Math.cos(p.yaw) * Math.cos(p.pitch);
     for (const q of all) {
         if (q.dead) continue; if (q.enter) { const ex = q.enter.x - q.x, ez = q.enter.z - q.z, l = Math.hypot(ex, ez), m = Math.min(l, 9 * dt); if (l < 0.1) q.enter = null; else { q.x += ex / l * m; q.z += ez / l * m; q.vx = ex / l * 5; q.vz = ez / l * 5; q.yaw = Math.atan2(ex, ez); } continue; } // still flying in from outside
         const D = q.D, dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz) || 1; q.look = (q.look || 0) - dt; if (q.look <= 0) { q.look = 0.1; q.sees = d < 40 && sees(W, q.x, q.y, q.z, head); if (!q.sees) q.sees = d < 40 && sees(W, q.x, q.y, q.z, { x: p.x, y: p.y + 0.55, z: p.z }); }
+        if (lost) q.sees = false; // cloaked: they work from where the player was
         q.seen = q.sees ? (q.seen || 0) + dt : Math.max(0, (q.seen || 0) - dt * 2.5); q.lost = q.sees ? 0 : (q.lost || 0) + dt; if (q.sees && q.hunt) { q.hunt = false; q.goal = null; q.wait = 0; } if (q.sees) B.last = { x: p.x, y: mid, z: p.z, t }; q.wait = (q.wait || 0) - dt; q.cool = (q.cool || 0) - dt; q.moveT = (q.moveT || 0) + dt;
         const nerve = clamp(1 - q.seen / 1.3, 0, 1); let wx = 0, wz = 0, sp = D.speed, wantY = D.y, busy = false;
         // sights on it: jink sideways
@@ -114,7 +115,7 @@ window.simThink = function (B, c, dt) {
                 const pack = all.filter(o => o.kind === 'wasp' && !o.dead), ready = pack.filter(o => o.state === 'hold').length; if ((q.state === 'hold' && (ready >= Math.min(3, pack.length) || t - q.gather > 6)) || (q.sees && d < 7) || t - q.gather > 10) pack.forEach(o => { if (o === q || o.state === 'hold') { o.state = 'rush'; o.path = null; o.goal = null; o.moveT = 9; } }); }
         } else {
             if (q.lost > (q.kind === 'lobber' ? 13 : 8) && !q.hunt && q.wait <= 0) { q.hunt = true; q.lost = 0; q.wait = 0.5; go(B, q, { x: Math.floor(p.x / S), y: Math.floor(p.z / S), fy: D.y }, 2); } else if (q.hunt && (q.lost > 7 || q.state === 'hold')) { q.hunt = false; q.goal = null; } // nobody seen for a while: come looking
-            const bad = q.took > D.hp * 0.3 || (q.state === 'hold' && (q.bursts >= q.plan || (q.moveT > 5 && !q.sees))) || !q.goal || (q.moveT > 9 && !q.hunt); if (bad && q.wait <= 0 && !q.charge) { if (q.hp < D.hp * 0.45 && q.state === 'hold' && !q.sees) q.rested = true; q.wait = 0.35; q.plan = 1 + (Math.random() * 2.4 | 0); go(B, q, pickSpot(B, q, all, c), q.kind === 'heavy' ? 0.6 : 3.2); }
+            const bad = q.took > D.hp * 0.3 || (q.state === 'hold' && (q.bursts >= q.plan || (q.moveT > 5 && !q.sees))) || !q.goal || (q.moveT > 9 && !q.hunt); if (bad && q.wait <= 0 && !q.charge) { if (q.hp < D.hp * 0.45 && q.state === 'hold' && !q.sees) q.rested = true; q.wait = 0.35; q.plan = 1 + (Math.random() * 2.4 | 0); go(B, q, pickSpot(B, q, all, { p }), q.kind === 'heavy' ? 0.6 : 3.2); }
             if (q.goal) wantY = q.goal.fy;
             if (q.state === 'hold' && q.goal) { busy = true; const tx = (q.goal.x + 0.5) * S + Math.sin(t * 1.3 + q.ph) * 0.45, tz = (q.goal.y + 0.5) * S + Math.cos(t * 1.1 + q.ph) * 0.45; wx = (tx - q.x) * 1.2; wz = (tz - q.z) * 1.2; if (q.goal.low && q.cool > 0.55) wantY = 0.5; } // duck between bursts
             if (q.kind === 'heavy' && q.sees && d > D.near && q.state === 'hold') { wx = dx / d * 0.45; wz = dz / d * 0.45; }
@@ -127,6 +128,7 @@ window.simThink = function (B, c, dt) {
         const cx = Math.floor(q.x / S), cy = Math.floor(q.z / S), top = W.height(cx, cy) - D.r - 0.12, near = W.at(cx, cy) === 'c' || (Math.hypot(q.vx, q.vz) > 1 && W.at(Math.floor((q.x + q.vx * 0.3) / S), Math.floor((q.z + q.vz * 0.3) / S)) === 'c'); if (near) wantY = Math.max(wantY, 1 + D.r + 0.15); q.y += clamp(Math.min(wantY + Math.sin(t * 1.7 + q.ph) * 0.07, top) - q.y, -4.2 * dt, 4.2 * dt); if (q.y > top) q.y = top;
         const aimAt = q.sees || !B.last || t - B.last.t > 6 ? p : B.last, want = q.kind !== 'wasp' && (q.sees || q.state === 'hold') || d < 14 ? Math.atan2(aimAt.x - q.x, aimAt.z - q.z) : Math.atan2(q.vx, q.vz); q.yaw += ((want - q.yaw + Math.PI * 3) % (Math.PI * 2) - Math.PI) * Math.min(1, dt * (q.kind === 'heavy' ? 3 : 9));
         // weapons
+        if (q.jam > 0) { q.jam -= dt; continue; }
         if (q.kind === 'wasp') { if (d < 0.95 && Math.abs(q.y - head.y) < 1.4) c.ram(q); if (c.over && c.over()) return; continue; }
         if (q.kind === 'lancer') { if (q.charge) { q.charge -= dt; if (q.charge > 0.22) q.mark = { x: p.x, y: mid, z: p.z }; c.aimLance(q, q.charge); if (q.charge <= 0) { q.charge = 0; c.lance(q); q.bursts = 9; q.cool = rand(1.6, 2.6) * L.pause; if (c.over && c.over()) return; } } else if (q.sees && q.seen > L.react && q.cool <= 0 && free()) { q.charge = 1.15 * (0.6 + 0.4 * L.pause); B.shots.push(t + q.charge); } continue; }
         const camped = B.still > L.camp, lobs = q.kind === 'lobber'; if ((lobs || (camped && q.kind === 'scout')) && t > B.lobAt - (lobs ? 1.5 : 0) && q.cool <= 0 && d < 26 && d > 3.5 && (lobs || !q.sees || camped)) { const e = lobs ? 0.9 : 1.4, m = camped ? 0 : 0.5, to = { x: p.x + p.vx * m + rand(-e, e), y: 0.12, z: p.z + p.vz * m + rand(-e, e) }, s = window.simLob(W, q, to, 14); if (s) { c.lob(q, s); B.lobAt = t + rand(2.2, 3.6) * L.pause * (camped ? 0.6 : 1); q.cool = rand(2.4, 3.6) * L.pause; q.bursts++; } else { q.cool = 0.4; if (lobs && ++q.miss > 3) { q.miss = 0; q.bursts = 9; } } }
