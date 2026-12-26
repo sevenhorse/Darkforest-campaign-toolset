@@ -42,6 +42,7 @@ window.simAugUse = function (A, p, dir, drones) {
     return true;
 };
 function stop(A, p) { A.left = 0; A.cool = A.D.cool; if (A.id === 'overclock') { p.over = false; pace(p); } if (A.id === 'legs') p.dash = null; if (A.id === 'emitter') p.bubble = 0; if (A.id === 'chameleon') p.cloak = null; if (A.id === 'uplink' || A.id === 'clone') p.scan = false; if (A.id === 'regen') p.heal = false; }
+window.simAugEnd = function (A, p) { if (A.left > 0) stop(A, p); };
 window.simAugStep = function (A, p, dt) { if (A.left > 0) { if (A.id === 'regen') p.hp = Math.min(p.max || 100, p.hp + 70 / A.D.time * dt); A.left -= dt; if (A.left <= 0 || (A.id === 'emitter' && p.bubble <= 0)) { stop(A, p); return 'ended'; } } else if (A.cool > 0) { A.cool = Math.max(0, A.cool - dt); if (!A.cool) return 'ready'; } return ''; };
 window.simAugFired = function (A, p) { if (A.id === 'chameleon' && p.cloak) { stop(A, p); return true; } return false; };
 /* Damage that is left after the augment has had its say. */
