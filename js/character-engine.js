@@ -180,9 +180,49 @@ window.createCharacterEngine = function ({ THREE, base, gunzip, version }) {
     const HEX = /^#[0-9a-f]{6}$/i;
     function dyeable(mat, item) {
         mat.userData.dye = { value: new THREE.Color(1, 1, 1) }; mat.userData.dyeOn = { value: 0 }; mat.userData.lum = { value: Math.max(0.003, item.lum || 0.3) };
-        mat.onBeforeCompile = sh => { Object.assign(sh.uniforms, { dyeColor: mat.userData.dye, dyeOn: mat.userData.dyeOn, dyeLum: mat.userData.lum });
-            sh.fragmentShader = 'uniform vec3 dyeColor;\nuniform float dyeOn;\nuniform float dyeLum;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n if (dyeOn > 0.5) diffuseColor.rgb = min(vec3(1.0), dyeColor * clamp(pow(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) / dyeLum, 0.7), 0.08, 1.9));'); };
+        mat.onBeforeCompile = sh => { Object.assign(sh.uniforms, { dyeColor: mat.userData.dye, dyeOn: mat.userData.dyeOn, dyeLum: mat.userData.lum }, camoU);
+            sh.vertexShader = 'attribute vec3 rest;\nvarying vec3 vR;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vR = rest;');
+            sh.fragmentShader = 'uniform vec3 dyeColor;\nuniform float dyeOn;\nuniform float dyeLum;\n' + (item.slot === 'outfit' ? CAMO_GLSL : '') + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + (item.slot === 'outfit' ? ' if (camoOn > 0.5) diffuseColor.rgb = camoColor(vR) * clamp(pow(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) / dyeLum, 0.45), 0.35, 1.5); else' : '') + ' if (dyeOn > 0.5) diffuseColor.rgb = min(vec3(1.0), dyeColor * clamp(pow(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) / dyeLum, 0.7), 0.08, 1.9));'); };
     }
+    /* ---------- looks ----------
+       Casual is rec.wear + rec.colors. Duty (2026-12-25) is the UNN working uniform: adaptive
+       camo that changes with its surroundings, with an override that locks it to one colour.
+       The pattern is generated in the shader from the unposed body, so it stays put on the cloth. */
+    const UNIFORMS = { fatigues: { label: 'Fatigues', outfit: 'out-denim' }, field: { label: 'Field jacket', outfit: 'out-jacket' } };
+    const CAMO = { ship: ['#17191b', '#2c3034', '#4a4f54', '#75797d'], forest: ['#1f2616', '#3b4524', '#5b5333', '#2a2a1c'], desert: ['#8a7350', '#a88f66', '#c4ad82', '#6e5a3e'], snow: ['#c9d0d4', '#e4e9ec', '#a5b0b6', '#7f8b92'], night: ['#0c0d0f', '#121417', '#17191d', '#1d2024'] };
+    const pal = () => [0, 1, 2, 3].map(() => new THREE.Color()), camoU = { cA: { value: pal() }, cB: { value: pal() }, sweep: { value: 99 }, camoOn: { value: 0 } };
+    let camoKey = null, camoStart = 0; const SWEEP_MS = 1500;
+    function resolve(rec) {
+        if (rec.look !== 'duty') return { wear: rec.wear || {}, colors: rec.colors || {}, camo: null };
+        const d = rec.duty || {}, u = UNIFORMS[d.uniform] || UNIFORMS.fatigues;
+        return { wear: { outfit: u.outfit, shoes: 'shoe-boot' }, colors: { shoes: '#141517' }, camo: HEX.test(d.override || '') ? Array(4).fill(d.override) : CAMO[d.camo] || CAMO.ship };
+    }
+    function setCamo(list, animate) {
+        const key = list ? list.join() : null; camoU.camoOn.value = list ? 1 : 0;
+        if (key === camoKey) return;
+        const had = camoKey; camoKey = key; if (!list) return;
+        camoU.cB.value.forEach((c, i) => { if (had) camoU.cA.value[i].copy(c); c.set(list[i]); });
+        if (had && animate) { camoStart = performance.now(); camoU.sweep.value = -11; } else { camoStart = 0; camoU.sweep.value = 99; }
+    }
+    /* Call before each frame; true while the camo is still changing. */
+    function step() {
+        if (!camoStart) return false;
+        const t = (performance.now() - camoStart) / SWEEP_MS; if (t >= 1) { camoStart = 0; camoU.sweep.value = 99; return false; }
+        camoU.sweep.value = -11 + 21 * t; return true;
+    }
+    const CAMO_GLSL = `varying vec3 vR; uniform vec3 cA[4]; uniform vec3 cB[4]; uniform float sweep; uniform float camoOn;
+        float cHash(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+        float cNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(mix(cHash(i), cHash(i + vec3(1,0,0)), f.x), mix(cHash(i + vec3(0,1,0)), cHash(i + vec3(1,1,0)), f.x), f.y), mix(mix(cHash(i + vec3(0,0,1)), cHash(i + vec3(1,0,1)), f.x), mix(cHash(i + vec3(0,1,1)), cHash(i + vec3(1,1,1)), f.x), f.y), f.z); }
+        float cFbm(vec3 p) { return cNoise(p) * .55 + cNoise(p * 2.1 + 7.) * .3 + cNoise(p * 4.3 + 3.) * .15; }
+        vec3 camoColor(vec3 r) {
+            vec3 q = (floor(r / .13) + .5) * .13, a = cA[0], b = cB[0];
+            if (cFbm(q * vec3(.95, 1.5, .95) + 20.) > .5) { a = cA[1]; b = cB[1]; }
+            if (cFbm(q * vec3(1.5, 2.4, 1.5) + 60.) > .56) { a = cA[2]; b = cB[2]; }
+            if (cFbm(q * vec3(2.2, 3.4, 2.2) + 90.) > .62) { a = cA[3]; b = cB[3]; }
+            float edge = r.y + (cNoise(q * 2.) - .5) * 3.; vec3 o = edge < sweep ? b : a;
+            return mix(o, o * 1.5 + .05, (1. - smoothstep(0., .5, abs(edge - sweep))) * .5);
+        }
+`;
     const root = new THREE.Group(), parts = {}; let catalog = null, ticket = 0;
     /* Hair, brows and beards: the picture supplies the strands, the picked colour the tint. */
     function tintable(mat, color) {
@@ -212,10 +252,10 @@ window.createCharacterEngine = function ({ THREE, base, gunzip, version }) {
         return { key, mesh, g };
     }
     let bodyPart = null;
-    async function show(rec) {
+    async function show(rec, opts) {
         const my = ++ticket;
         if (!catalog) catalog = await fetch(base + 'catalog.json' + ver).then(r => r.json());
-        const core = await unpack('core.bin'), NV = core.head.nv, wear = Object.assign({}, rec.wear), find = id => catalog.items.find(i => i.id === id);
+        const core = await unpack('core.bin'), NV = core.head.nv, dressed = resolve(rec), wear = Object.assign({}, dressed.wear), find = id => catalog.items.find(i => i.id === id);
         if (wear.outfit) { delete wear.top; delete wear.bottom; }
         const want = { eyes: 'eyes', lashes: rec.lashes || 'lashes-1', brows: rec.brows || 'brows-1', hair: rec.hair, beard: rec.beard, outfit: wear.outfit, top: wear.top, bottom: wear.bottom, shoes: wear.shoes };
         const slots = Object.keys(want), [P0, rig, skin, ...got] = await Promise.all([shape(rec), unpack('rig.bin'), tex('skin-' + rec.skin), ...slots.map(s => setPart(s, find(want[s]), rec))]);
@@ -232,6 +272,7 @@ for (const [m, src] of [[bodyPart.under, core.a.under_src], [bodyPart.mesh, core
         }
         if (bodyPart.mesh.material.map !== skin) { bodyPart.mesh.material.map = skin; bodyPart.mesh.material.needsUpdate = true; }
         const sh = clamp(rec.shade, -1, 1, 0), k = sh < 0 ? 1 + sh * 0.6 : 1 + sh * 0.35; bodyPart.mesh.material.color.setRGB(k, k * (sh < 0 ? 1 + sh * 0.06 : 1), k * (sh < 0 ? 1 + sh * 0.1 : 1));
+        setCamo(dressed.camo, !opts || opts.animate !== false);
         const hide = new Uint8Array(NV), fits = got.map(g => g && fit(P0, NV, g.g));
         const lift = armLift(P0, NV, rig, slots.map((s, i) => (got[i] && ['outfit', 'top', 'bottom'].includes(s) ? { O: fits[i], n: got[i].g.head.n, ref: got[i].g.a.ref } : null)).filter(Boolean));
         const mats = matrices(P0, NV, rig, lift), P = bend(P0, NV, mats);
@@ -241,7 +282,11 @@ for (const [m, src] of [[bodyPart.under, core.a.under_src], [bodyPart.mesh, core
             if (!now) return;
             if (old !== now) { parts[s] = now; root.add(now.mesh); }
             const O = bend(fits[i], now.g.head.n, mats, now.g.a.ref, now.g.a.w); now.O = O; fill(now.mesh.geometry, O, now.g.head.n, now.g.a.src, now.g.a.tri);
-            const ud = now.mesh.material.userData, dye = (rec.colors || {})[s];
+            if (s === 'outfit' && dressed.camo) { // where each bit of cloth sits on the unposed body
+                const src = now.g.a.src, n = now.g.head.n, q = new Float32Array(src.length * 3); for (let v = 0; v < src.length; v++) for (let j = 0; j < 3; j++) q[v * 3 + j] = fits[i][src[v] + j * n];
+                now.mesh.geometry.setAttribute('rest', new THREE.BufferAttribute(q, 3));
+            }
+            const ud = now.mesh.material.userData, dye = dressed.colors[s];
             if (ud.dye) { ud.dyeOn.value = HEX.test(dye || '') ? 1 : 0; if (ud.dyeOn.value) ud.dye.value.set(dye); }
             if (now.mesh.material.userData.tint) now.mesh.material.userData.tint.value.set(rec.hairColor || '#3a2a1e');
             const h = now.g.a.hide; if (h) for (let v = 0; v < NV; v++) if (h[v >> 3] >> (v & 7) & 1) hide[v] = 1;
@@ -258,7 +303,8 @@ for (const [m, src] of [[bodyPart.under, core.a.under_src], [bodyPart.mesh, core
     function clean(raw, cat) {
         const r = raw && typeof raw === 'object' ? raw : {}, sex = r.sex === 'female' ? 'female' : 'male';
         const has = (slot, id) => (cat.items.some(i => i.slot === slot && i.id === id) ? id : null), hex = (c, d) => (HEX.test(c || '') ? c.toLowerCase() : d);
-        const out = { v: 1, sex, skin: cat.skins.some(s => s.id === r.skin) ? r.skin : 'young_caucasian_' + sex, shade: clamp(r.shade, -1, 1, 0),
+        const d = r.duty && typeof r.duty === 'object' ? r.duty : {}, own = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
+        const out = { v: 2, look: r.look === 'duty' ? 'duty' : 'casual', duty: { uniform: own(UNIFORMS, d.uniform) ? d.uniform : 'fatigues', camo: own(CAMO, d.camo) ? d.camo : 'ship', override: hex(d.override, null) }, sex, skin: cat.skins.some(s => s.id === r.skin) ? r.skin : 'young_caucasian_' + sex, shade: clamp(r.shade, -1, 1, 0),
             eyes: cat.eyes.includes(r.eyes) ? r.eyes : 'brown', brows: has('brows', r.brows) || 'brows-1', lashes: has('lashes', r.lashes) || (sex === 'female' ? 'lashes-2' : 'lashes-1'),
             hair: has('hair', r.hair), beard: has('beard', r.beard), hairColor: hex(r.hairColor, '#3a2a1e'), body: {}, ancestry: {}, sliders: {}, wear: {}, colors: {} };
         const b = r.body || {}; out.body = { age: clamp(b.age, 0.5, 1, 0.5), height: clamp(b.height, 0.2, 0.72, 0.5), weight: clamp(b.weight, 0, 1, 0.5), muscle: clamp(b.muscle, 0, 1, 0.5) };
@@ -274,6 +320,6 @@ for (const [m, src] of [[bodyPart.under, core.a.under_src], [bodyPart.mesh, core
         if (bodyPart) { [bodyPart.mesh, bodyPart.under].forEach(m => { m.geometry.dispose(); m.material.dispose(); }); bodyPart = null; }
         texes.forEach(p => p.then(t => t.dispose(), () => {})); texes.clear(); root.clear();
     }
-    return { root, show, clean, dispose, shape, sliders: async () => (await unpack('core.bin')).head.sliders, catalog: async () => catalog || (catalog = await fetch(base + 'catalog.json' + ver).then(r => r.json())) };
+    return { root, show, step, resolve, clean, dispose, uniforms: UNIFORMS, camos: Object.keys(CAMO), shape, sliders: async () => (await unpack('core.bin')).head.sliders, catalog: async () => catalog || (catalog = await fetch(base + 'catalog.json' + ver).then(r => r.json())) };
 };
 })();

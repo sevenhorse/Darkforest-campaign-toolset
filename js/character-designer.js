@@ -28,6 +28,8 @@ window.characterDesignerOn = () => typeof window.isFeatureOn === 'function' && w
 const importer = (u) => (CD.test && CD.test.importer ? CD.test.importer(u) : import(u));
 const TABS = [['body', 'BODY'], ['face', 'FACE'], ['hair', 'HAIR'], ['skin', 'SKIN & EYES'], ['clothes', 'CLOTHES']];
 const HAIR_SWATCHES = ['#14110f', '#3a2a1e', '#6b4226', '#8c3b1f', '#c9a25a', '#e6d3a3', '#8f9296', '#e8e8e8'];
+const LOOKS = [['casual', 'CASUAL'], ['duty', 'DUTY']];
+const CAMO_NAMES = { ship: 'Ship', forest: 'Forest', desert: 'Desert', snow: 'Snow', night: 'Night' };
 const DYE_SWATCHES = ['#1b1d20', '#6e747a', '#e9e9e6', '#7a1f1f', '#b5651d', '#4d5b31', '#1f4e5f', '#26345c', '#5b3a6b'];
 
 /* ---------- data ---------- */
@@ -73,7 +75,7 @@ async function startView() {
 function draw() {
     if (!CD.renderer || CD.frame) return;
     CD.frame = requestAnimationFrame(() => {
-        CD.frame = 0; if (!CD.renderer) return;
+        CD.frame = 0; if (!CD.renderer) return; const moving = CD.engine.step();
         const host = byId('cd-canvas'); if (!host) return;
         const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
         if (CD.size !== w + 'x' + h) { CD.renderer.setSize(w, h); CD.size = w + 'x' + h; }
@@ -82,6 +84,7 @@ function draw() {
         const dist = full + (near - full) * k, y = top * (0.5 + 0.425 * k);
         CD.cam.aspect = a; CD.cam.position.set(Math.sin(v.turn) * dist, y + v.tilt * dist, Math.cos(v.turn) * dist); CD.cam.lookAt(0, y, 0); CD.cam.updateProjectionMatrix();
         CD.renderer.render(CD.scene, CD.cam);
+        if (moving) draw(); // camo still sweeping
     });
 }
 /* Dragging a slider asks for many rebuilds; only the newest one waiting is run. */
@@ -90,7 +93,7 @@ async function rebuild() {
     if (CD.building) { CD.again = true; return; }
     CD.building = true;
     try {
-        do { CD.again = false; const e = CD.engine; await e.show(CD.rec); if (CD.engine !== e) return; paintFacts(); draw(); } while (CD.again);
+        do { CD.again = false; const e = CD.engine; await e.show(CD.rec, { animate: !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) }); if (CD.engine !== e) return; paintFacts(); draw(); } while (CD.again);
         if (CD.loadFailed) { CD.loadFailed = false; setStatus(''); }
     } catch (e) {
         console.error('character-designer.js: building the preview failed', e); CD.loadFailed = true;
@@ -107,15 +110,15 @@ function toHsv(hex) {
     return [h / 6, mx ? d / mx : 0, mx];
 }
 window.characterWheelMath = { hsv, toHsv };
-const getColor = (key) => (key === 'hair' ? CD.rec.hairColor : CD.rec.colors[key] || null);
-function setColor(key, hex) { if (key === 'hair') CD.rec.hairColor = hex; else if (hex) CD.rec.colors[key] = hex; else delete CD.rec.colors[key]; }
+const getColor = (key) => (key === 'hair' ? CD.rec.hairColor : key === 'duty' ? CD.rec.duty.override : CD.rec.colors[key] || null);
+function setColor(key, hex) { if (key === 'hair') CD.rec.hairColor = hex; else if (key === 'duty') CD.rec.duty.override = hex; else if (hex) CD.rec.colors[key] = hex; else delete CD.rec.colors[key]; }
 function wheelHtml(key, label, swatches, reset) {
     const c = getColor(key), open = CD.wheel === key;
-    return `<div class="cd-color"><button type="button" class="cd-colorbtn" data-cdwheel="${key}" aria-expanded="${open}"><span class="cd-dot${c ? '' : ' cd-none'}" ${c ? `style="background:${c}"` : ''}></span>${label}: ${c ? c.toUpperCase() : 'ORIGINAL'}<span class="dz-grow"></span>${open ? '▲' : '▼'}</button>
+    return `<div class="cd-color"><button type="button" class="cd-colorbtn" data-cdwheel="${key}" aria-expanded="${open}"><span class="cd-dot${c ? '' : ' cd-none'}" ${c ? `style="background:${c}"` : ''}></span>${label}: ${c ? c.toUpperCase() : key === 'duty' ? 'OFF' : 'ORIGINAL'}<span class="dz-grow"></span>${open ? '▲' : '▼'}</button>
         ${open ? `<div class="cd-wheelbox"><canvas id="cd-wheel" width="176" height="176" role="img" aria-label="Color wheel. The hex box below does the same by keyboard."></canvas>
             <label class="cd-row"><span>BRIGHTNESS</span><input type="range" id="cd-bright" min="0" max="100" value="${Math.round((c ? toHsv(c)[2] : 0.8) * 100)}"></label>
             <div class="cd-swatches">${swatches.map(s => `<button type="button" style="background:${s}" data-cdswatch="${s}" aria-label="Color ${s}"></button>`).join('')}</div>
-            <div class="cd-hexrow"><input type="text" id="cd-hex" maxlength="7" value="${c || ''}" placeholder="#rrggbb" aria-label="Color code">${reset ? '<button type="button" class="dz-btn dim" data-cdact="undye">ORIGINAL COLOR</button>' : ''}</div></div>` : ''}</div>`;
+            <div class="cd-hexrow"><input type="text" id="cd-hex" maxlength="7" value="${c || ''}" placeholder="#rrggbb" aria-label="Color code">${reset ? `<button type="button" class="dz-btn dim" data-cdact="undye">${key === 'duty' ? 'BACK TO CAMO' : 'ORIGINAL COLOR'}</button>` : ''}</div></div>` : ''}</div>`;
 }
 function drawWheel() {
     const cv = byId('cd-wheel'); if (!cv || !cv.getContext) return;
@@ -164,6 +167,8 @@ function panelHtml() {
         const skins = (sx) => CD.cat.skins.filter(s => s.sex === sx).sort((p, q) => ['young', 'middle', 'old'].indexOf(p.age) - ['young', 'middle', 'old'].indexOf(q.age)).map(s => [s.id, names[s.age] + ', ' + names[s.tone]]);
         return group('SKIN', chips('data-cdskin', skins(r.sex), r.skin) + slider('shade', 'Darker / lighter', -1, 1, r.shade)) + group('EYES', chips('data-cdeyes', CD.cat.eyes.map(e => [e, e.replace('bluegreen', 'blue-green').replace('brownlight', 'light brown').replace('deepblue', 'deep blue').replace('lightblue', 'light blue').replace(/^./, c => c.toUpperCase())]), r.eyes)) + group('LASHES', chips('data-cdlash', CD.cat.items.filter(i => i.slot === 'lashes').map(i => [i.id, i.label.replace('Lashes ', '').replace(/^./, c => c.toUpperCase())]), r.lashes));
     }
+    if (r.look === 'duty') return group('UNIFORM', `<div class="cd-picks">${Object.entries(CD.engine.uniforms).map(([k, u]) => `<button type="button" class="cd-pick${r.duty.uniform === k ? ' on' : ''}" data-cduniform="${k}" aria-pressed="${r.duty.uniform === k}"><img src="${ASSETS()}i/${u.outfit}.webp?v=${ASSET_V}" alt="" width="56" height="56"><span>${esc(u.label)}</span></button>`).join('')}</div>`) +
+        group('ADAPTIVE CAMO', chips('data-cdcamo', CD.engine.camos.map(k => [k, CAMO_NAMES[k] || k]), r.duty.override ? null : r.duty.camo) + '<div class="cd-note">The uniform matches its surroundings. Pick a setting to see it change.</div>') + group('OVERRIDE', wheelHtml('duty', 'LOCKED COLOR', DYE_SWATCHES, true) + '<div class="cd-note">Turns the camo off and holds one color.</div>');
     const dye = (k, l) => (r.wear[k] ? wheelHtml(k, l + ' COLOR', DYE_SWATCHES, true) : '');
     const full = !!r.wear.outfit;
     return group('FULL OUTFIT', picks('outfit', 'Separates') + dye('outfit', 'OUTFIT') + (full ? '<div class="cd-note">An outfit is one picture, so a color covers all of it. Choose Separates for a top and bottom of your own.</div>' : '')) +
@@ -174,6 +179,7 @@ function paintPanel() {
     byId('cd-tabs').innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" class="df-subtab${CD.tab === k ? ' on' : ''}" data-cdtab="${k}" aria-selected="${CD.tab === k}">${l.replace('&', '&amp;')}</button>`).join('');
     const y = box.scrollTop; box.innerHTML = panelHtml(); box.scrollTop = y; drawWheel();
 }
+function paintLooks() { const el = byId('cd-looks'); if (el && CD.rec) el.innerHTML = LOOKS.map(([k, l]) => `<button type="button" class="dz-btn dim${CD.rec.look === k ? ' on' : ''}" data-cdlook="${k}" aria-pressed="${CD.rec.look === k}">${l}</button>`).join(''); }
 function paintFacts() {
     const cm = CD.engine && CD.engine.root.userData.heightCm, el = byId('cd-facts'); if (!el || !cm) return;
     const inch = Math.round(cm / 2.54); el.textContent = `ABOUT ${Math.round((25 + (CD.rec.body.age - 0.5) * 130) / 5) * 5} YEARS · ${cm} CM (${Math.floor(inch / 12)}'${inch % 12}")`;
@@ -193,7 +199,7 @@ async function open(profileId) {
             ${isDm() ? '<button type="button" class="dz-btn dim" data-cdact="copy">COPY RECIPE</button>' : ''}${CD.canEdit ? '<button type="button" class="dz-btn ok" id="cd-save" data-cdact="save" disabled>SAVED</button>' : ''}<button type="button" class="dz-btn dim" id="cd-close" data-cdact="close">✕ CLOSE</button></div>
         <div class="cd-status" id="cd-status" role="status">Loading…</div>
         <div class="cd-body"><div class="cd-stage"><div id="cd-canvas"></div><div class="cd-facts" id="cd-facts"></div>
-            <div class="cd-stagebtns"><button type="button" class="dz-btn dim" data-cdact="full">BODY</button><button type="button" class="dz-btn dim" data-cdact="face">FACE</button><button type="button" class="dz-btn dim" data-cdact="spin" aria-label="Turn around">⟳</button></div></div>
+            <div class="cd-stagebtns"><button type="button" class="dz-btn dim" data-cdact="full">BODY</button><button type="button" class="dz-btn dim" data-cdact="face">FACE</button><button type="button" class="dz-btn dim" data-cdact="spin" aria-label="Turn around">⟳</button></div><div class="cd-looks" id="cd-looks" role="group" aria-label="Look"></div></div>
             ${CD.canEdit ? '<div class="cd-side"><div class="df-subtabs vz-tabs" id="cd-tabs" role="tablist" aria-label="Appearance sections"></div><div id="cd-panel"></div></div>' : ''}</div>`;
     document.body.appendChild(root); byId('cd-close').focus();
     try {
@@ -205,7 +211,7 @@ async function open(profileId) {
         if (!ok) { setStatus('Could not load the saved look. Close this and try again.', true); return; }
         cat.sliderIds = sliders.map(s => s.id); CD.cat = cat; CD.sliders = sliders;
         CD.rec = CD.engine.clean(CD.rows[who] || { hair: 'hair-short-2', wear: { top: 'top-tee', bottom: 'bot-cargo', shoes: 'shoe-boot' } }, cat);
-        CD.ready = true;
+        CD.ready = true; paintLooks();
         if (CD.canEdit) paintPanel(); paintButtons(); await rebuild(); if (live() && !CD.loadFailed) setStatus('');
     } catch (e) { console.error('character-designer.js: opening failed', e); if (live()) setStatus('Could not start the 3D preview on this device or connection. Close this and try again.', true); }
 }
@@ -235,7 +241,10 @@ document.addEventListener('click', (e) => {
     if (d.cdact === 'spin') { CD.view.turn += Math.PI / 4; return draw(); }
     if (d.cdact === 'copy') { const txt = JSON.stringify(r); const p = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(txt) : Promise.reject(); return void p.then(() => setStatus('Recipe copied. Give it to the Blender instance.'), () => window.prompt('Copy this recipe:', txt)); }
     if (d.cdtab) { CD.tab = d.cdtab; CD.wheel = null; CD.view.zoom = d.cdtab === 'body' || d.cdtab === 'clothes' ? 0 : 1; paintPanel(); byId('cd-panel').scrollTop = 0; return draw(); }
+    if (d.cdlook) { if (r.look === d.cdlook) return; r.look = d.cdlook; CD.wheel = null; CD.view.zoom = 0; paintLooks(); byId(`cd-looks`).querySelector('.on').focus(); if (CD.canEdit) { CD.tab = 'clothes'; paintPanel(); byId('cd-panel').scrollTop = 0; } return void rebuild(); } // which look is on show is not an edit
     if (!CD.canEdit) return;
+    if (d.cduniform) { r.duty.uniform = d.cduniform; return changed(true); }
+    if (d.cdcamo) { r.duty.camo = d.cdcamo; r.duty.override = null; CD.wheel = null; return changed(true); }
     if (d.cdwheel) { CD.wheel = CD.wheel === d.cdwheel ? null : d.cdwheel; return paintPanel(); }
     if (d.cdswatch) { applyColor(d.cdswatch); const br = byId('cd-bright'); if (br) br.value = Math.round(toHsv(d.cdswatch)[2] * 100); return drawWheel(); }
     if (d.cdact === 'undye') { setColor(CD.wheel, null); return changed(true); }

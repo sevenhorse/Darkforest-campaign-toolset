@@ -2662,6 +2662,7 @@ body.pc-on #hud-overlay-header .pc-ctl { margin-left: auto; }
 #cd-root #cd-canvas { position: absolute; inset: 0; touch-action: none; cursor: grab; } #cd-root #cd-canvas canvas { display: block; }
 #cd-root .cd-facts { position: absolute; left: 14px; top: 14px; font-size: 11px; letter-spacing: 0.1em; color: #9fb4bd; pointer-events: none; }
 #cd-root .cd-stagebtns { position: absolute; right: 12px; top: 12px; display: flex; gap: 6px; } #cd-root .cd-stagebtns .dz-btn { background: rgba(5, 11, 16, 0.8); }
+#cd-root .cd-looks { position: absolute; left: 14px; bottom: 12px; display: flex; gap: 6px; } #cd-root .cd-looks .dz-btn { background: rgba(5, 11, 16, 0.8); } #cd-root .cd-looks .dz-btn.on { border-color: var(--df-cyan); color: var(--df-ink-hi); background: rgba(0, 60, 72, 0.9); }
 #cd-root .cd-side { width: 400px; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid rgba(0, 225, 255, 0.25); }
 #cd-root #cd-tabs { flex-wrap: wrap; flex: none; } #cd-root #cd-tabs .df-subtab { padding: 8px 10px; }
 #cd-root #cd-panel { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 24px; }
@@ -2685,6 +2686,7 @@ body.pc-on #hud-overlay-header .pc-ctl { margin-left: auto; }
     #cd-root .cd-body { flex-direction: column; } #cd-root .cd-stage { flex: 0 0 42%; } #cd-root.cd-viewonly .cd-stage { flex: 1; }
     #cd-root .cd-side { width: auto; flex: 1; border-left: 0; border-top: 1px solid rgba(0, 225, 255, 0.25); }
     #cd-root #cd-tabs { flex-wrap: nowrap; overflow-x: auto; } #cd-root #cd-tabs .df-subtab { min-height: 44px; flex: none; }
+    #cd-root .cd-looks { left: 8px; bottom: 8px; flex-direction: column; }
     #cd-root .cd-stagebtns { flex-direction: column; top: 8px; right: 8px; } #cd-root .cd-facts { max-width: 45%; line-height: 1.5; }
     #cd-root .cd-head { padding: 8px 10px; gap: 6px; } #cd-root .cd-head .dz-btn { padding: 0 10px; } #cd-root .cd-row { min-height: 44px; } #cd-root .cd-hexrow input { font-size: 16px; }
 }
