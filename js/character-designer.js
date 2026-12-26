@@ -78,7 +78,7 @@ function draw() {
         const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
         if (CD.size !== w + 'x' + h) { CD.renderer.setSize(w, h); CD.size = w + 'x' + h; }
         const v = CD.view, top = CD.engine.root.userData.top || 17, a = w / h, t = Math.tan(13 * Math.PI / 180);
-        const full = Math.max(top * 1.12 / 2 / t, 10.5 / 2 / t / a), near = 12 / Math.min(1, a * 1.4), k = v.zoom; // k: 0 = whole body, 1 = face
+        const full = Math.max(top * 1.12 / 2 / t, 7.5 / 2 / t / a), near = 12 / Math.min(1, a * 1.4), k = v.zoom; // k: 0 = whole body, 1 = face
         const dist = full + (near - full) * k, y = top * (0.5 + 0.425 * k);
         CD.cam.aspect = a; CD.cam.position.set(Math.sin(v.turn) * dist, y + v.tilt * dist, Math.cos(v.turn) * dist); CD.cam.lookAt(0, y, 0); CD.cam.updateProjectionMatrix();
         CD.renderer.render(CD.scene, CD.cam);

@@ -60,6 +60,77 @@ window.createCharacterEngine = function ({ THREE, base, gunzip, version }) {
         for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) O[i + k * n] = P[ref[i * 3] + k * NV] * w[i * 3] + P[ref[i * 3 + 1] + k * NV] * w[i * 3 + 1] + P[ref[i * 3 + 2] + k * NV] * w[i * 3 + 2] + d[i * 3 + k] * sc[k];
         return O;
     }
+    /* ---------- standing pose (2026-12-25) ----------
+       Preview only: the saved recipe and the unposed body are untouched, so Blender still
+       gets the plain A-pose. Bones are aimed (point this limb that way), which lands the
+       same on every body shape. Clothes take their bend from the skin they are fitted to. */
+    const vsub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], vdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], vnorm = a => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+    const turn = (axis, ang) => { const [x, y, z] = vnorm(axis), c = Math.cos(ang), n = Math.sin(ang), t = 1 - c; return [t * x * x + c, t * x * y - n * z, t * x * z + n * y, t * x * y + n * z, t * y * y + c, t * y * z - n * x, t * x * z - n * y, t * y * z + n * x, t * z * z + c]; };
+    const mv = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+    const mm = (a, b) => { const o = []; for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o.push(a[r * 3] * b[c] + a[r * 3 + 1] * b[c + 3] + a[r * 3 + 2] * b[c + 6]); return o; };
+    const aim = (from, to) => { const a = vnorm(from), b = vnorm(to), x = vcross(a, b), n = Math.hypot(...x); return n < 1e-6 ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : turn(x, Math.atan2(n, vdot(a, b))); };
+    const DEG = Math.PI / 180;
+    function solve(P, NV, rig, lift) {
+        const B = rig.head.bones, id = {}, J = B.map((b, i) => { id[b.n] = i; const [u, v] = b.c, o = [0, 0, 0]; for (let k = u; k <= v; k++) { o[0] += P[k]; o[1] += P[k + NV]; o[2] += P[k + 2 * NV]; } return o.map(x => x / (v - u + 1)); });
+        const R = [], at = [], I = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+        for (let i = 0; i < B.length; i++) { // parents always come first
+            const n = B[i].n, p = B[i].p, side = n.endsWith('_l') ? 1 : -1, bone = n.replace(/_[lr]$/, ''), pr = p < 0 ? I : R[p];
+            at[i] = p < 0 ? J[i].slice() : mv(pr, vsub(J[i], J[p])).map((x, k) => x + at[p][k]);
+            const child = c => mv(pr, vsub(J[id[c + (side > 0 ? '_l' : '_r')]], J[i])), point = (c, d) => mm(aim(child(c), d), pr);
+            let r = pr;
+            if (bone === 'spine_02') r = mm(turn([1, 0, 0], 1.5 * DEG), pr);
+            else if (bone === 'neck_01') r = mm(turn([1, 0, 0], -1.5 * DEG), pr);
+            else if (bone === 'clavicle') r = mm(turn([0, 0, 1], -4 * side * DEG), pr);
+            else if (bone === 'upperarm') r = point('lowerarm', [side * (Math.sin(lift) + 0.02), -Math.cos(lift), side > 0 ? -0.06 : -0.1]);
+            else if (bone === 'lowerarm') r = point('hand', [side * Math.sin(lift) * 0.7, -Math.cos(lift), side > 0 ? 0.3 : 0.2]);
+            else if (bone === 'thigh') { const d = vnorm(child('calf')); r = point('calf', [d[0] * 0.55, d[1], side > 0 ? 0.13 : 0.0]); }
+            else if (bone === 'calf') { const d = vnorm(vsub(J[id['foot' + (side > 0 ? '_l' : '_r')]], J[i])); r = point('foot', [d[0] * 0.3, d[1], side > 0 ? -0.1 : -0.05]); }
+            else if (bone === 'foot') r = turn([0, 1, 0], side * (side > 0 ? 9 : 4) * DEG); // flat on the floor, toes a little out
+            else if (bone === 'hand') { const d = vnorm(child('middle_01')), f = vnorm(mv(R[p], vsub(J[i], J[p]))); r = point('middle_01', [d[0] * 0.5 + f[0] * 0.5, d[1] * 0.5 + f[1] * 0.5, d[2] * 0.5 + f[2] * 0.5]); }
+            else if (bone === 'thumb_01') { // tucked in beside the hand
+                const s2 = side > 0 ? '_l' : '_r', d = vnorm(child('thumb_02')), m = vnorm(mv(pr, vsub(J[id['middle_02' + s2]], J[id['middle_01' + s2]])));
+                r = point('thumb_02', [d[0] * 0.55 + m[0] * 0.45, d[1] * 0.55 + m[1] * 0.45, d[2] * 0.55 + m[2] * 0.45]);
+            }
+            else if (/^(index|middle|ring|pinky)_0/.test(bone)) { // fingers together and relaxed, curling a bit more towards the little finger
+                const s2 = side > 0 ? '_l' : '_r', f = bone.slice(0, -3), across = mv(R[id['hand' + s2]], vsub(J[id['pinky_01' + s2]], J[id['index_01' + s2]]));
+                let q = pr;
+                if (bone.endsWith('_01')) {
+                    const d = vnorm(child(f + '_02')), m = vnorm(mv(pr, vsub(J[id['middle_02' + s2]], J[id['middle_01' + s2]]))), g = 0.75;
+                    q = mm(aim(d, [d[0] * (1 - g) + m[0] * g, d[1] * (1 - g) + m[1] * g, d[2] * (1 - g) + m[2] * g]), pr);
+                }
+                const ang = ({ index: 8, middle: 11, ring: 14, pinky: 17 })[f] * DEG, palm = mv(turn(across, ang), [0, -1, 0])[0] * -side; // whichever way brings the tip towards the leg
+                r = mm(turn(across, palm > 0 ? ang : -ang), q);
+            }
+            R[i] = r;
+        }
+        return { J, R, at };
+    }
+    /* One blended 3x4 matrix for every skin vertex. */
+    function matrices(P, NV, rig, lift) {
+        const { J, R, at } = solve(P, NV, rig, lift), { skin_i, skin_w } = rig.a, out = new Float32Array(NV * 12);
+        const bone = R.map((r, i) => { const t = mv(r, J[i]); return [r[0], r[1], r[2], at[i][0] - t[0], r[3], r[4], r[5], at[i][1] - t[1], r[6], r[7], r[8], at[i][2] - t[2]]; });
+        for (let v = 0; v < NV; v++) for (let k = 0; k < 4; k++) { const w = skin_w[v * 4 + k] / 255; if (!w) continue; const m = bone[skin_i[v * 4 + k]]; for (let j = 0; j < 12; j++) out[v * 12 + j] += w * m[j]; }
+        return out;
+    }
+    function bend(O, n, mats, ref, wt) {
+        const out = new Float32Array(n * 3), m = new Float32Array(12);
+        for (let i = 0; i < n; i++) {
+            let M = mats, o = i * 12;
+            if (ref) { m.fill(0); let sum = 0; for (let k = 0; k < 3; k++) sum += Math.max(0, wt[i * 3 + k]); for (let k = 0; k < 3; k++) { const w = Math.max(0, wt[i * 3 + k]) / (sum || 1), b = ref[i * 3 + k] * 12; if (w) for (let j = 0; j < 12; j++) m[j] += mats[b + j] * w; } M = m; o = 0; }
+            const x = O[i], y = O[i + n], z = O[i + 2 * n];
+            for (let r = 0; r < 3; r++) out[i + r * n] = M[o + r * 4] * x + M[o + r * 4 + 1] * y + M[o + r * 4 + 2] * z + M[o + r * 4 + 3];
+        }
+        return out;
+    }
+    /* How far out the arms hang: enough to clear the hips and whatever is worn over them. */
+    function armLift(P, NV, rig, worn) {
+        const B = rig.head.bones, legs = new Set(B.map((b, i) => (/^(pelvis|thigh|spine_01)/.test(b.n) ? i : -1))), jt = n => { const [u, v] = B.find(b => b.n === n).c; let x = 0, y = 0; for (let k = u; k <= v; k++) { x += P[k]; y += P[k + NV]; } return [x / (v - u + 1), y / (v - u + 1)]; };
+        const sh = jt('upperarm_l'), el = jt('lowerarm_l'), ha = jt('hand_l'), arm = Math.hypot(el[0] - sh[0], el[1] - sh[1]) * 1.95, low = sh[1] - arm - 1; let wide = 0;
+        for (let v = 0; v < 13380; v++) if (P[v + NV] > low && legs.has(rig.a.skin_i[v * 4])) wide = Math.max(wide, Math.abs(P[v]));
+        for (const { O, n, ref } of worn) for (let i = 0; i < n; i++) if (O[i + n] > low && O[i + n] < sh[1] && legs.has(rig.a.skin_i[ref[i * 3] * 4])) wide = Math.max(wide, Math.abs(O[i]));
+        return Math.min(0.6, Math.max(0.09, Math.asin(Math.min(0.9, (wide + 0.45 - sh[0]) / (arm * 0.9)))));
+    }
     /* Smooth normals are worked out before UV seams are split, so seams stay invisible. */
     function fill(geo, O, n, src, tri) {
         const N = new Float32Array(n * 3);
@@ -147,7 +218,7 @@ window.createCharacterEngine = function ({ THREE, base, gunzip, version }) {
         const core = await unpack('core.bin'), NV = core.head.nv, wear = Object.assign({}, rec.wear), find = id => catalog.items.find(i => i.id === id);
         if (wear.outfit) { delete wear.top; delete wear.bottom; }
         const want = { eyes: 'eyes', lashes: rec.lashes || 'lashes-1', brows: rec.brows || 'brows-1', hair: rec.hair, beard: rec.beard, outfit: wear.outfit, top: wear.top, bottom: wear.bottom, shoes: wear.shoes };
-        const slots = Object.keys(want), [P, skin, ...got] = await Promise.all([shape(rec), tex('skin-' + rec.skin), ...slots.map(s => setPart(s, find(want[s]), rec))]);
+        const slots = Object.keys(want), [P0, rig, skin, ...got] = await Promise.all([shape(rec), unpack('rig.bin'), tex('skin-' + rec.skin), ...slots.map(s => setPart(s, find(want[s]), rec))]);
         if (my !== ticket) return false; // a newer choice overtook this one
         if (!bodyPart) {
             const mat = new THREE.MeshStandardMaterial({ roughness: 0.62 }), um = new THREE.MeshStandardMaterial({ color: 0x33383d, roughness: 0.95, side: THREE.DoubleSide });
@@ -161,13 +232,15 @@ for (const [m, src] of [[bodyPart.under, core.a.under_src], [bodyPart.mesh, core
         }
         if (bodyPart.mesh.material.map !== skin) { bodyPart.mesh.material.map = skin; bodyPart.mesh.material.needsUpdate = true; }
         const sh = clamp(rec.shade, -1, 1, 0), k = sh < 0 ? 1 + sh * 0.6 : 1 + sh * 0.35; bodyPart.mesh.material.color.setRGB(k, k * (sh < 0 ? 1 + sh * 0.06 : 1), k * (sh < 0 ? 1 + sh * 0.1 : 1));
-        const hide = new Uint8Array(NV);
+        const hide = new Uint8Array(NV), fits = got.map(g => g && fit(P0, NV, g.g));
+        const lift = armLift(P0, NV, rig, slots.map((s, i) => (got[i] && ['outfit', 'top', 'bottom'].includes(s) ? { O: fits[i], n: got[i].g.head.n, ref: got[i].g.a.ref } : null)).filter(Boolean));
+        const mats = matrices(P0, NV, rig, lift), P = bend(P0, NV, mats);
         slots.forEach((s, i) => {
             const old = parts[s], now = got[i];
             if (old && old !== now) { root.remove(old.mesh); old.mesh.geometry.dispose(); old.mesh.material.dispose(); old.mesh.children.forEach(k => k.material.dispose()); delete parts[s]; }
             if (!now) return;
             if (old !== now) { parts[s] = now; root.add(now.mesh); }
-            const O = fit(P, NV, now.g); now.O = O; fill(now.mesh.geometry, O, now.g.head.n, now.g.a.src, now.g.a.tri);
+            const O = bend(fits[i], now.g.head.n, mats, now.g.a.ref, now.g.a.w); now.O = O; fill(now.mesh.geometry, O, now.g.head.n, now.g.a.src, now.g.a.tri);
             const ud = now.mesh.material.userData, dye = (rec.colors || {})[s];
             if (ud.dye) { ud.dyeOn.value = HEX.test(dye || '') ? 1 : 0; if (ud.dyeOn.value) ud.dye.value.set(dye); }
             if (now.mesh.material.userData.tint) now.mesh.material.userData.tint.value.set(rec.hairColor || '#3a2a1e');
@@ -176,8 +249,9 @@ for (const [m, src] of [[bodyPart.under, core.a.under_src], [bodyPart.mesh, core
         const cut = (m, src, tri) => { fill(m.geometry, P, NV, src, tri); const out = []; for (let i = 0; i < tri.length; i += 3) if (!(hide[src[tri[i]]] && hide[src[tri[i + 1]]] && hide[src[tri[i + 2]]])) out.push(tri[i], tri[i + 1], tri[i + 2]); m.geometry.setIndex(out); };
         cut(bodyPart.mesh, core.a.body_src, core.a.body_tri); cut(bodyPart.under, core.a.under_src, core.a.under_tri);
         let floor = Infinity, top = -Infinity; for (let v = 0; v < 13380; v++) { const y = P[v + NV]; if (y < floor) floor = y; if (y > top) top = y; }
-        const tall = top - floor; if (parts.shoes) { const n = parts.shoes.g.head.n; for (let v = 0; v < n; v++) floor = Math.min(floor, parts.shoes.O[v + n]); }
-        root.position.y = -floor; root.userData = { heightCm: Math.round(tall * 10), top: top - floor, P };
+        let lo = Infinity, hi = -Infinity; for (let v = 0; v < 13380; v++) { const y = P0[v + NV]; if (y < lo) lo = y; if (y > hi) hi = y; }
+        const tall = hi - lo; if (parts.shoes) { const n = parts.shoes.g.head.n; for (let v = 0; v < n; v++) floor = Math.min(floor, parts.shoes.O[v + n]); }
+        root.position.y = -floor; root.userData = { heightCm: Math.round(tall * 10), top: top - floor, lift };
         return true;
     }
     /* A saved recipe comes from the database, so only known names, numbers in range and real colours get through. */
