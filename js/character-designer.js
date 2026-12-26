@@ -17,7 +17,7 @@
 (function () {
 const byId = (id) => document.getElementById(id);
 const esc = (s) => window.escapeHtml(s);
-const ASSET_V = 2; // bump ASSET_V whenever a file in characters/ changes
+const ASSET_V = 3; // bump ASSET_V whenever a file in characters/ changes
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.170.0/';
 const CD = window.__cd = window.__cd || { rows: {}, tab: 'body', open: false };
 const ASSETS = () => (CD.test && CD.test.assets) || 'characters/';
@@ -28,7 +28,8 @@ window.characterDesignerOn = () => typeof window.isFeatureOn === 'function' && w
 const importer = (u) => (CD.test && CD.test.importer ? CD.test.importer(u) : import(u));
 const TABS = [['body', 'BODY'], ['face', 'FACE'], ['hair', 'HAIR'], ['skin', 'SKIN & EYES'], ['clothes', 'CLOTHES']];
 const HAIR_SWATCHES = ['#14110f', '#3a2a1e', '#6b4226', '#8c3b1f', '#c9a25a', '#e6d3a3', '#8f9296', '#e8e8e8'];
-const LOOKS = [['casual', 'CASUAL'], ['duty', 'DUTY'], ['dress', 'DRESS']];
+const LOOKS = [['casual', 'CASUAL'], ['duty', 'DUTY'], ['dress', 'DRESS'], ['armor', 'ARMOR']];
+const HEAD_TABS = ['face', 'hair', 'skin']; // helmet and cover come off on these
 const CAMO_NAMES = { ship: 'Ship', forest: 'Forest', desert: 'Desert', snow: 'Snow', night: 'Night' };
 const DYE_SWATCHES = ['#1b1d20', '#6e747a', '#e9e9e6', '#7a1f1f', '#b5651d', '#4d5b31', '#1f4e5f', '#26345c', '#5b3a6b'];
 
@@ -93,7 +94,7 @@ async function rebuild() {
     if (CD.building) { CD.again = true; return; }
     CD.building = true;
     try {
-        do { CD.again = false; const e = CD.engine; await e.show(CD.rec, { animate: !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) }); if (CD.engine !== e) return; paintFacts(); draw(); } while (CD.again);
+        do { CD.again = false; const e = CD.engine; await e.show(CD.rec, { bare: CD.canEdit && HEAD_TABS.includes(CD.tab), animate: !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) }); if (CD.engine !== e) return; paintFacts(); draw(); } while (CD.again);
         if (CD.loadFailed) { CD.loadFailed = false; setStatus(''); }
     } catch (e) {
         console.error('character-designer.js: building the preview failed', e); CD.loadFailed = true;
@@ -110,15 +111,15 @@ function toHsv(hex) {
     return [h / 6, mx ? d / mx : 0, mx];
 }
 window.characterWheelMath = { hsv, toHsv };
-const getColor = (key) => (key === 'hair' ? CD.rec.hairColor : key === 'duty' ? CD.rec.duty.override : CD.rec.colors[key] || null);
-function setColor(key, hex) { if (key === 'hair') CD.rec.hairColor = hex; else if (key === 'duty') CD.rec.duty.override = hex; else if (hex) CD.rec.colors[key] = hex; else delete CD.rec.colors[key]; }
+const getColor = (key) => (key === 'hair' ? CD.rec.hairColor : key === 'duty' ? CD.rec.duty.override : key === 'armor' ? CD.rec.armor.color : CD.rec.colors[key] || null);
+function setColor(key, hex) { if (key === 'hair') CD.rec.hairColor = hex; else if (key === 'duty') CD.rec.duty.override = hex; else if (key === 'armor') CD.rec.armor.color = hex; else if (hex) CD.rec.colors[key] = hex; else delete CD.rec.colors[key]; }
 function wheelHtml(key, label, swatches, reset) {
     const c = getColor(key), open = CD.wheel === key;
-    return `<div class="cd-color"><button type="button" class="cd-colorbtn" data-cdwheel="${key}" aria-expanded="${open}"><span class="cd-dot${c ? '' : ' cd-none'}" ${c ? `style="background:${c}"` : ''}></span>${label}: ${c ? c.toUpperCase() : key === 'duty' ? 'OFF' : 'ORIGINAL'}<span class="dz-grow"></span>${open ? '▲' : '▼'}</button>
+    return `<div class="cd-color"><button type="button" class="cd-colorbtn" data-cdwheel="${key}" aria-expanded="${open}"><span class="cd-dot${c ? '' : ' cd-none'}" ${c ? `style="background:${c}"` : ''}></span>${label}: ${c ? c.toUpperCase() : key === 'duty' ? 'OFF' : key === 'armor' ? 'STANDARD GREY' : 'ORIGINAL'}<span class="dz-grow"></span>${open ? '▲' : '▼'}</button>
         ${open ? `<div class="cd-wheelbox"><canvas id="cd-wheel" width="176" height="176" role="img" aria-label="Color wheel. The hex box below does the same by keyboard."></canvas>
             <label class="cd-row"><span>BRIGHTNESS</span><input type="range" id="cd-bright" min="0" max="100" value="${Math.round((c ? toHsv(c)[2] : 0.8) * 100)}"></label>
             <div class="cd-swatches">${swatches.map(s => `<button type="button" style="background:${s}" data-cdswatch="${s}" aria-label="Color ${s}"></button>`).join('')}</div>
-            <div class="cd-hexrow"><input type="text" id="cd-hex" maxlength="7" value="${c || ''}" placeholder="#rrggbb" aria-label="Color code">${reset ? `<button type="button" class="dz-btn dim" data-cdact="undye">${key === 'duty' ? 'BACK TO CAMO' : 'ORIGINAL COLOR'}</button>` : ''}</div></div>` : ''}</div>`;
+            <div class="cd-hexrow"><input type="text" id="cd-hex" maxlength="7" value="${c || ''}" placeholder="#rrggbb" aria-label="Color code">${reset ? `<button type="button" class="dz-btn dim" data-cdact="undye">${key === 'duty' ? 'BACK TO CAMO' : key === 'armor' ? 'STANDARD GREY' : 'ORIGINAL COLOR'}</button>` : ''}</div></div>` : ''}</div>`;
 }
 function drawWheel() {
     const cv = byId('cd-wheel'); if (!cv || !cv.getContext) return;
@@ -169,6 +170,7 @@ function panelHtml() {
     }
     if (r.look === 'duty') return group('UNIFORM', `<div class="cd-picks">${Object.entries(CD.engine.uniforms).map(([k, u]) => `<button type="button" class="cd-pick${r.duty.uniform === k ? ' on' : ''}" data-cduniform="${k}" aria-pressed="${r.duty.uniform === k}"><img src="${ASSETS()}i/${u.outfit}.webp?v=${ASSET_V}" alt="" width="56" height="56"><span>${esc(u.label)}</span></button>`).join('')}</div>`) +
         group('ADAPTIVE CAMO', chips('data-cdcamo', CD.engine.camos.map(k => [k, CAMO_NAMES[k] || k]), r.duty.override ? null : r.duty.camo) + '<div class="cd-note">The uniform matches its surroundings. Pick a setting to see it change.</div>') + group('OVERRIDE', wheelHtml('duty', 'LOCKED COLOR', DYE_SWATCHES, true) + '<div class="cd-note">Turns the camo off and holds one color.</div>');
+    if (r.look === 'armor') return group('HELMET', chips('data-cdhelmet', [['on', 'On'], ['off', 'Off']], r.armor.helmet ? 'on' : 'off')) + group('PLATES', wheelHtml('armor', 'ARMOR COLOR', DYE_SWATCHES, true) + '<div class="cd-note">Paints the plates and helmet. The padded suit, gloves and pouches stay dark.</div>');
     if (r.look === 'dress') return group('DRESS UNIFORM', '<div class="cd-note">UNN dress blues with white gloves. Regulation issue, so there are no colors to change.</div>') + group('COVER', chips('data-cdcover', [['on', 'On'], ['off', 'Off (indoors)']], r.dress.cover ? 'on' : 'off'));
     const dye = (k, l) => (r.wear[k] ? wheelHtml(k, l + ' COLOR', DYE_SWATCHES, true) : '');
     const full = !!r.wear.outfit;
@@ -241,9 +243,10 @@ document.addEventListener('click', (e) => {
     if (d.cdact === 'full' || d.cdact === 'face') { CD.view.zoom = d.cdact === 'face' ? 1 : 0; return draw(); }
     if (d.cdact === 'spin') { CD.view.turn += Math.PI / 4; return draw(); }
     if (d.cdact === 'copy') { const txt = JSON.stringify(r); const p = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(txt) : Promise.reject(); return void p.then(() => setStatus('Recipe copied. Give it to the Blender instance.'), () => window.prompt('Copy this recipe:', txt)); }
-    if (d.cdtab) { CD.tab = d.cdtab; CD.wheel = null; CD.view.zoom = d.cdtab === 'body' || d.cdtab === 'clothes' ? 0 : 1; paintPanel(); byId('cd-panel').scrollTop = 0; return draw(); }
+    if (d.cdtab) { CD.tab = d.cdtab; CD.wheel = null; CD.view.zoom = d.cdtab === 'body' || d.cdtab === 'clothes' ? 0 : 1; paintPanel(); byId('cd-panel').scrollTop = 0; draw(); return void (r.look === 'dress' || r.look === 'armor' ? rebuild() : 0); }
     if (d.cdlook) { if (r.look === d.cdlook) return; r.look = d.cdlook; CD.wheel = null; CD.view.zoom = 0; paintLooks(); byId(`cd-looks`).querySelector('.on').focus(); if (CD.canEdit) { CD.tab = 'clothes'; paintPanel(); byId('cd-panel').scrollTop = 0; } return void rebuild(); } // which look is on show is not an edit
     if (!CD.canEdit) return;
+    if (d.cdhelmet) { r.armor.helmet = d.cdhelmet === 'on'; return changed(true); }
     if (d.cdcover) { r.dress.cover = d.cdcover === 'on'; return changed(true); }
     if (d.cduniform) { r.duty.uniform = d.cduniform; return changed(true); }
     if (d.cdcamo) { r.duty.camo = d.cdcamo; r.duty.override = null; CD.wheel = null; return changed(true); }
