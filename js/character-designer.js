@@ -17,7 +17,7 @@
 (function () {
 const byId = (id) => document.getElementById(id);
 const esc = (s) => window.escapeHtml(s);
-const ASSET_V = 1; // bump ASSET_V whenever a file in characters/ changes
+const ASSET_V = 2; // bump ASSET_V whenever a file in characters/ changes
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.170.0/';
 const CD = window.__cd = window.__cd || { rows: {}, tab: 'body', open: false };
 const ASSETS = () => (CD.test && CD.test.assets) || 'characters/';
@@ -28,7 +28,7 @@ window.characterDesignerOn = () => typeof window.isFeatureOn === 'function' && w
 const importer = (u) => (CD.test && CD.test.importer ? CD.test.importer(u) : import(u));
 const TABS = [['body', 'BODY'], ['face', 'FACE'], ['hair', 'HAIR'], ['skin', 'SKIN & EYES'], ['clothes', 'CLOTHES']];
 const HAIR_SWATCHES = ['#14110f', '#3a2a1e', '#6b4226', '#8c3b1f', '#c9a25a', '#e6d3a3', '#8f9296', '#e8e8e8'];
-const LOOKS = [['casual', 'CASUAL'], ['duty', 'DUTY']];
+const LOOKS = [['casual', 'CASUAL'], ['duty', 'DUTY'], ['dress', 'DRESS']];
 const CAMO_NAMES = { ship: 'Ship', forest: 'Forest', desert: 'Desert', snow: 'Snow', night: 'Night' };
 const DYE_SWATCHES = ['#1b1d20', '#6e747a', '#e9e9e6', '#7a1f1f', '#b5651d', '#4d5b31', '#1f4e5f', '#26345c', '#5b3a6b'];
 
@@ -148,7 +148,7 @@ function applyColor(hex) { // no full repaint: the wheel is still under the fing
 const slider = (path, label, min, max, val, lo, hi) => `<label class="cd-row"><span>${esc(label)}</span><input type="range" data-cdval="${path}" min="${min}" max="${max}" step="0.01" value="${val}"${lo ? ` aria-description="${lo} to ${hi}"` : ''}></label>`;
 function group(title, body) { return `<div class="cd-group"><div class="dz-ttl"><span>${esc(title)}</span></div>${body}</div>`; }
 function picks(slot, none) {
-    const list = CD.cat.items.filter(i => i.slot === slot), sx = CD.rec.sex, cur = slot in { outfit: 1, top: 1, bottom: 1, shoes: 1 } ? CD.rec.wear[slot] || null : CD.rec[slot];
+    const list = CD.cat.items.filter(i => i.slot === slot && !i.uniform), sx = CD.rec.sex, cur = slot in { outfit: 1, top: 1, bottom: 1, shoes: 1 } ? CD.rec.wear[slot] || null : CD.rec[slot];
     list.sort((a, b) => (a.fit && a.fit !== sx ? 1 : 0) - (b.fit && b.fit !== sx ? 1 : 0)); // pieces cut for the other body go last, still allowed
     return `<div class="cd-picks">${none ? `<button type="button" class="cd-pick${!cur ? ' on' : ''}" data-cdpick="${slot}" data-id="" aria-pressed="${!cur}"><span class="cd-nopic">✕</span><span>${none}</span></button>` : ''}${list.map(i => `<button type="button" class="cd-pick${cur === i.id ? ' on' : ''}" data-cdpick="${slot}" data-id="${i.id}" aria-pressed="${cur === i.id}"><img src="${ASSETS()}i/${i.id}.webp?v=${ASSET_V}" alt="" loading="lazy" width="56" height="56"><span>${esc(i.label)}</span></button>`).join('')}</div>`;
 }
@@ -169,6 +169,7 @@ function panelHtml() {
     }
     if (r.look === 'duty') return group('UNIFORM', `<div class="cd-picks">${Object.entries(CD.engine.uniforms).map(([k, u]) => `<button type="button" class="cd-pick${r.duty.uniform === k ? ' on' : ''}" data-cduniform="${k}" aria-pressed="${r.duty.uniform === k}"><img src="${ASSETS()}i/${u.outfit}.webp?v=${ASSET_V}" alt="" width="56" height="56"><span>${esc(u.label)}</span></button>`).join('')}</div>`) +
         group('ADAPTIVE CAMO', chips('data-cdcamo', CD.engine.camos.map(k => [k, CAMO_NAMES[k] || k]), r.duty.override ? null : r.duty.camo) + '<div class="cd-note">The uniform matches its surroundings. Pick a setting to see it change.</div>') + group('OVERRIDE', wheelHtml('duty', 'LOCKED COLOR', DYE_SWATCHES, true) + '<div class="cd-note">Turns the camo off and holds one color.</div>');
+    if (r.look === 'dress') return group('DRESS UNIFORM', '<div class="cd-note">UNN dress blues with white gloves. Regulation issue, so there are no colors to change.</div>') + group('COVER', chips('data-cdcover', [['on', 'On'], ['off', 'Off (indoors)']], r.dress.cover ? 'on' : 'off'));
     const dye = (k, l) => (r.wear[k] ? wheelHtml(k, l + ' COLOR', DYE_SWATCHES, true) : '');
     const full = !!r.wear.outfit;
     return group('FULL OUTFIT', picks('outfit', 'Separates') + dye('outfit', 'OUTFIT') + (full ? '<div class="cd-note">An outfit is one picture, so a color covers all of it. Choose Separates for a top and bottom of your own.</div>' : '')) +
@@ -243,6 +244,7 @@ document.addEventListener('click', (e) => {
     if (d.cdtab) { CD.tab = d.cdtab; CD.wheel = null; CD.view.zoom = d.cdtab === 'body' || d.cdtab === 'clothes' ? 0 : 1; paintPanel(); byId('cd-panel').scrollTop = 0; return draw(); }
     if (d.cdlook) { if (r.look === d.cdlook) return; r.look = d.cdlook; CD.wheel = null; CD.view.zoom = 0; paintLooks(); byId(`cd-looks`).querySelector('.on').focus(); if (CD.canEdit) { CD.tab = 'clothes'; paintPanel(); byId('cd-panel').scrollTop = 0; } return void rebuild(); } // which look is on show is not an edit
     if (!CD.canEdit) return;
+    if (d.cdcover) { r.dress.cover = d.cdcover === 'on'; return changed(true); }
     if (d.cduniform) { r.duty.uniform = d.cduniform; return changed(true); }
     if (d.cdcamo) { r.duty.camo = d.cdcamo; r.duty.override = null; CD.wheel = null; return changed(true); }
     if (d.cdwheel) { CD.wheel = CD.wheel === d.cdwheel ? null : d.cdwheel; return paintPanel(); }

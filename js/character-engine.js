@@ -193,6 +193,7 @@ window.createCharacterEngine = function ({ THREE, base, gunzip, version }) {
     const pal = () => [0, 1, 2, 3].map(() => new THREE.Color()), camoU = { cA: { value: pal() }, cB: { value: pal() }, sweep: { value: 99 }, camoOn: { value: 0 } };
     let camoKey = null, camoStart = 0; const SWEEP_MS = 1500;
     function resolve(rec) {
+        if (rec.look === 'dress') return { wear: { outfit: 'out-dress-uniform', shoes: 'shoe-black', hat: rec.dress && rec.dress.cover === false ? null : 'hat-dress-cover' }, colors: {}, camo: null };
         if (rec.look !== 'duty') return { wear: rec.wear || {}, colors: rec.colors || {}, camo: null };
         const d = rec.duty || {}, u = UNIFORMS[d.uniform] || UNIFORMS.fatigues;
         return { wear: { outfit: u.outfit, shoes: 'shoe-boot' }, colors: { shoes: '#141517' }, camo: HEX.test(d.override || '') ? Array(4).fill(d.override) : CAMO[d.camo] || CAMO.ship };
@@ -224,18 +225,19 @@ window.createCharacterEngine = function ({ THREE, base, gunzip, version }) {
         }
 `;
     const root = new THREE.Group(), parts = {}; let catalog = null, ticket = 0;
+    const hatPlane = { value: new THREE.Vector4(0, 0, 0, 1) }; // hair above this is under the hat
     /* Hair, brows and beards: the picture supplies the strands, the picked colour the tint. */
     function tintable(mat, color) {
         mat.userData.tint = { value: new THREE.Color(color) };
-        mat.onBeforeCompile = sh => { sh.uniforms.hairTint = mat.userData.tint;
-            sh.fragmentShader = 'uniform vec3 hairTint;\nuniform float hairGain;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n float hl = sqrt(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) + 0.0004); diffuseColor.rgb = hairTint * (0.45 + hl * hairGain);'); sh.uniforms.hairGain = mat.userData.gain; };
+        mat.onBeforeCompile = sh => { sh.uniforms.hairTint = mat.userData.tint; sh.uniforms.hatPlane = hatPlane; sh.vertexShader = 'attribute vec3 rest;\nvarying vec3 vR;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vR = rest;');
+            sh.fragmentShader = 'uniform vec3 hairTint;\nuniform float hairGain;\nuniform vec4 hatPlane;\nvarying vec3 vR;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if (dot(vR, hatPlane.xyz) > hatPlane.w) discard;').replace('#include <map_fragment>', '#include <map_fragment>\n float hl = sqrt(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) + 0.0004); diffuseColor.rgb = hairTint * (0.45 + hl * hairGain);'); sh.uniforms.hairGain = mat.userData.gain; };
         mat.userData.gain = { value: 1.6 };
     }
     async function setPart(slot, item, rec) {
-        const key = item ? item.id + (slot === 'eyes' ? rec.eyes : '') : null;
+        const key = item ? item.id + (slot === 'eyes' ? rec.eyes : item.bySex ? rec.sex : '') : null;
         if (parts[slot] && parts[slot].key === key) return parts[slot];
         if (!item) return null;
-        const [g, t] = await Promise.all([unpack('g/' + item.id + '.bin'), tex(slot === 'eyes' ? 'eye-' + (rec.eyes || 'brown') : item.id)]);
+        const [g, t] = await Promise.all([unpack('g/' + item.id + (item.bySex ? '-' + (rec.sex === 'female' ? 'f' : 'm') : '') + '.bin'), tex(slot === 'eyes' ? 'eye-' + (rec.eyes || 'brown') : item.tex || item.id)]);
         const thin = slot === 'brows' || slot === 'lashes', hairy = slot === 'hair' || slot === 'beard';
         const mat = new THREE.MeshStandardMaterial({ map: t, roughness: slot === 'eyes' ? 0.25 : hairy ? 0.6 : 0.9, side: THREE.DoubleSide });
         if (thin) { mat.transparent = true; mat.depthWrite = false; mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -2; }
@@ -257,7 +259,7 @@ window.createCharacterEngine = function ({ THREE, base, gunzip, version }) {
         if (!catalog) catalog = await fetch(base + 'catalog.json' + ver).then(r => r.json());
         const core = await unpack('core.bin'), NV = core.head.nv, dressed = resolve(rec), wear = Object.assign({}, dressed.wear), find = id => catalog.items.find(i => i.id === id);
         if (wear.outfit) { delete wear.top; delete wear.bottom; }
-        const want = { eyes: 'eyes', lashes: rec.lashes || 'lashes-1', brows: rec.brows || 'brows-1', hair: rec.hair, beard: rec.beard, outfit: wear.outfit, top: wear.top, bottom: wear.bottom, shoes: wear.shoes };
+        const want = { eyes: 'eyes', lashes: rec.lashes || 'lashes-1', brows: rec.brows || 'brows-1', hair: rec.hair, beard: rec.beard, outfit: wear.outfit, top: wear.top, bottom: wear.bottom, shoes: wear.shoes, hat: wear.hat };
         const slots = Object.keys(want), [P0, rig, skin, ...got] = await Promise.all([shape(rec), unpack('rig.bin'), tex('skin-' + rec.skin), ...slots.map(s => setPart(s, find(want[s]), rec))]);
         if (my !== ticket) return false; // a newer choice overtook this one
         if (!bodyPart) {
@@ -274,6 +276,8 @@ for (const [m, src] of [[bodyPart.under, core.a.under_src], [bodyPart.mesh, core
         const sh = clamp(rec.shade, -1, 1, 0), k = sh < 0 ? 1 + sh * 0.6 : 1 + sh * 0.35; bodyPart.mesh.material.color.setRGB(k, k * (sh < 0 ? 1 + sh * 0.06 : 1), k * (sh < 0 ? 1 + sh * 0.1 : 1));
         setCamo(dressed.camo, !opts || opts.animate !== false);
         const hide = new Uint8Array(NV), fits = got.map(g => g && fit(P0, NV, g.g));
+        const hatI = slots.indexOf('hat'), hat = hatI >= 0 && got[hatI]; hatPlane.value.set(0, 0, 0, 1);
+        if (hat) { const O = fits[hatI], n = hat.g.head.n, [a, b, c] = hat.g.head.band.map(v => [O[v], O[v + n], O[v + 2 * n]]); let N = vnorm(vcross(vsub(b, a), vsub(c, a))); if (N[1] < 0) N = N.map(x => -x); hatPlane.value.set(N[0], N[1], N[2], vdot(N, a) + 0.05); }
         const lift = armLift(P0, NV, rig, slots.map((s, i) => (got[i] && ['outfit', 'top', 'bottom'].includes(s) ? { O: fits[i], n: got[i].g.head.n, ref: got[i].g.a.ref } : null)).filter(Boolean));
         const mats = matrices(P0, NV, rig, lift), P = bend(P0, NV, mats);
         slots.forEach((s, i) => {
@@ -282,7 +286,7 @@ for (const [m, src] of [[bodyPart.under, core.a.under_src], [bodyPart.mesh, core
             if (!now) return;
             if (old !== now) { parts[s] = now; root.add(now.mesh); }
             const O = bend(fits[i], now.g.head.n, mats, now.g.a.ref, now.g.a.w); now.O = O; fill(now.mesh.geometry, O, now.g.head.n, now.g.a.src, now.g.a.tri);
-            if (s === 'outfit' && dressed.camo) { // where each bit of cloth sits on the unposed body
+            if ((s === 'outfit' && dressed.camo) || s === 'hair') { // where each bit of cloth sits on the unposed body
                 const src = now.g.a.src, n = now.g.head.n, q = new Float32Array(src.length * 3); for (let v = 0; v < src.length; v++) for (let j = 0; j < 3; j++) q[v * 3 + j] = fits[i][src[v] + j * n];
                 now.mesh.geometry.setAttribute('rest', new THREE.BufferAttribute(q, 3));
             }
@@ -302,9 +306,9 @@ for (const [m, src] of [[bodyPart.under, core.a.under_src], [bodyPart.mesh, core
     /* A saved recipe comes from the database, so only known names, numbers in range and real colours get through. */
     function clean(raw, cat) {
         const r = raw && typeof raw === 'object' ? raw : {}, sex = r.sex === 'female' ? 'female' : 'male';
-        const has = (slot, id) => (cat.items.some(i => i.slot === slot && i.id === id) ? id : null), hex = (c, d) => (HEX.test(c || '') ? c.toLowerCase() : d);
+        const has = (slot, id) => (cat.items.some(i => i.slot === slot && i.id === id && !i.uniform) ? id : null), hex = (c, d) => (HEX.test(c || '') ? c.toLowerCase() : d);
         const d = r.duty && typeof r.duty === 'object' ? r.duty : {}, own = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
-        const out = { v: 2, look: r.look === 'duty' ? 'duty' : 'casual', duty: { uniform: own(UNIFORMS, d.uniform) ? d.uniform : 'fatigues', camo: own(CAMO, d.camo) ? d.camo : 'ship', override: hex(d.override, null) }, sex, skin: cat.skins.some(s => s.id === r.skin) ? r.skin : 'young_caucasian_' + sex, shade: clamp(r.shade, -1, 1, 0),
+        const out = { v: 2, look: ['duty', 'dress'].includes(r.look) ? r.look : 'casual', dress: { cover: !(r.dress && r.dress.cover === false) }, duty: { uniform: own(UNIFORMS, d.uniform) ? d.uniform : 'fatigues', camo: own(CAMO, d.camo) ? d.camo : 'ship', override: hex(d.override, null) }, sex, skin: cat.skins.some(s => s.id === r.skin) ? r.skin : 'young_caucasian_' + sex, shade: clamp(r.shade, -1, 1, 0),
             eyes: cat.eyes.includes(r.eyes) ? r.eyes : 'brown', brows: has('brows', r.brows) || 'brows-1', lashes: has('lashes', r.lashes) || (sex === 'female' ? 'lashes-2' : 'lashes-1'),
             hair: has('hair', r.hair), beard: has('beard', r.beard), hairColor: hex(r.hairColor, '#3a2a1e'), body: {}, ancestry: {}, sliders: {}, wear: {}, colors: {} };
         const b = r.body || {}; out.body = { age: clamp(b.age, 0.5, 1, 0.5), height: clamp(b.height, 0.2, 0.72, 0.5), weight: clamp(b.weight, 0, 1, 0.5), muscle: clamp(b.muscle, 0, 1, 0.5) };
