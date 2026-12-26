@@ -475,7 +475,7 @@ window.handleMediaPickerUpload = async function(prefix, input) {
 // to force stale browsers to reload: bump it on every deploy that changes how
 // data is stored, then (once live) raise min_client_build to match, so older
 // cached copies show a "reload" banner instead of writing incompatible data.
-window.DARKFOREST_BUILD = '2026-12-23.01';
+window.DARKFOREST_BUILD = '2026-12-25.01';
 window.appSettingsCache = {};
 window.isFeatureOn = function(key) {
     const row = window.appSettingsCache[key];
@@ -1696,6 +1696,7 @@ window.FULL_BACKUP_TABLE_GROUPS = [
      'campaign_clock', 'saved_fleets', 'manufacturing_blueprints', 'strike_craft_templates', 'ship_templates',
      'codex_entries', 'characters', 'colonies', 'battle_encounters', 'chat_logs', 'player_notes',
      'cargo_item_catalog', // no table references it
+     'character_appearance', // character designer recipes (js/character-designer.js); RLS = everyone reads, owner or DM writes
      'character_personal_log', // opt-in Dossier tracker; RLS = owner or DM (a DM backup sees every row)
      'app_settings', 'encounter_presets', 'npc_presets', // npc_presets: saved NPC types for deck fights
      'scene_maps', // Scene Map scenes (marks live inside the row)
@@ -1730,6 +1731,7 @@ window.FULL_BACKUP_SKIPPED_TABLES = {
 window.FULL_BACKUP_PK_COLUMN = {
     character_skills: 'character_id',
     character_personal_log: 'profile_id',
+    character_appearance: 'profile_id',
     codex_dm_notes: 'entry_id',
     planetary_modifiers: 'body_id',
     system_ownership_overrides: 'system_id',
