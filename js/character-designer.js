@@ -10,14 +10,16 @@
    (slider values and item ids), so Blender / MPFB can rebuild the full
    quality person from it: the DM's COPY RECIPE button gives the JSON.
 
-   The 3D work is js/character-engine.js (files in characters/, all CC0).
+   The 3D work is js/character-engine.js (files in characters/, CC0 and CC BY).
+   CC BY items must name their maker: the CREDITS list is built from
+   catalog.json (author, source, license, original), so keep those filled in.
    Nothing downloads until the screen opens. It draws only when something
    changes and frees the graphics memory on close.
    ========================================================================== */
 (function () {
 const byId = (id) => document.getElementById(id);
 const esc = (s) => window.escapeHtml(s);
-const ASSET_V = 3; // bump ASSET_V whenever a file in characters/ changes
+const ASSET_V = 4; // bump ASSET_V whenever a file in characters/ changes
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.170.0/';
 const CD = window.__cd = window.__cd || { rows: {}, tab: 'body', open: false };
 const ASSETS = () => (CD.test && CD.test.assets) || 'characters/';
@@ -166,7 +168,7 @@ function panelHtml() {
     if (CD.tab === 'skin') {
         const names = { young: 'Young', middle: 'Middle-aged', old: 'Older', caucasian: 'light', asian: 'medium', african: 'dark' };
         const skins = (sx) => CD.cat.skins.filter(s => s.sex === sx).sort((p, q) => ['young', 'middle', 'old'].indexOf(p.age) - ['young', 'middle', 'old'].indexOf(q.age)).map(s => [s.id, names[s.age] + ', ' + names[s.tone]]);
-        return group('SKIN', chips('data-cdskin', skins(r.sex), r.skin) + slider('shade', 'Darker / lighter', -1, 1, r.shade)) + group('EYES', chips('data-cdeyes', CD.cat.eyes.map(e => [e, e.replace('bluegreen', 'blue-green').replace('brownlight', 'light brown').replace('deepblue', 'deep blue').replace('lightblue', 'light blue').replace(/^./, c => c.toUpperCase())]), r.eyes)) + group('LASHES', chips('data-cdlash', CD.cat.items.filter(i => i.slot === 'lashes').map(i => [i.id, i.label.replace('Lashes ', '').replace(/^./, c => c.toUpperCase())]), r.lashes));
+        return group('SKIN', chips('data-cdskin', skins(r.sex), r.skin) + slider('shade', 'Darker / lighter', -1, 1, r.shade)) + group('EYES', chips('data-cdeyes', CD.cat.eyes.map(e => [e, e.replace('bluegreen', 'blue-green').replace('brownlight', 'light brown').replace('deepblue', 'deep blue').replace('lightblue', 'light blue').replace(/^./, c => c.toUpperCase())]), r.eyes)) + group('GLASSES', picks('glasses', 'None')) + group('LASHES', chips('data-cdlash', CD.cat.items.filter(i => i.slot === 'lashes').map(i => [i.id, i.label.replace('Lashes ', '').replace(/^./, c => c.toUpperCase())]), r.lashes));
     }
     if (r.look === 'duty') return group('UNIFORM', `<div class="cd-picks">${Object.entries(CD.engine.uniforms).map(([k, u]) => `<button type="button" class="cd-pick${r.duty.uniform === k ? ' on' : ''}" data-cduniform="${k}" aria-pressed="${r.duty.uniform === k}"><img src="${ASSETS()}i/${u.outfit}.webp?v=${ASSET_V}" alt="" width="56" height="56"><span>${esc(u.label)}</span></button>`).join('')}</div>`) +
         group('ADAPTIVE CAMO', chips('data-cdcamo', CD.engine.camos.map(k => [k, CAMO_NAMES[k] || k]), r.duty.override ? null : r.duty.camo) + '<div class="cd-note">The uniform matches its surroundings. Pick a setting to see it change.</div>') + group('OVERRIDE', wheelHtml('duty', 'LOCKED COLOR', DYE_SWATCHES, true) + '<div class="cd-note">Turns the camo off and holds one color.</div>');
@@ -187,6 +189,22 @@ function paintFacts() {
     const cm = CD.engine && CD.engine.root.userData.heightCm, el = byId('cd-facts'); if (!el || !cm) return;
     const inch = Math.round(cm / 2.54); el.textContent = `ABOUT ${Math.round((25 + (CD.rec.body.age - 0.5) * 130) / 5) * 5} YEARS · ${cm} CM (${Math.floor(inch / 12)}'${inch % 12}")`;
 }
+/* ---------- credits: CC BY asks for the maker, the source, the license and that it was changed ---------- */
+const CC_LINK = { 'CC BY 3.0': 'https://creativecommons.org/licenses/by/3.0/', 'CC BY 4.0': 'https://creativecommons.org/licenses/by/4.0/', 'CC BY': 'https://creativecommons.org/licenses/by/4.0/' };
+function creditsHtml() {
+    const link = (u, t) => (/^https?:\/\//.test(u || '') ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>` : esc(t)), items = CD.cat.items;
+    const by = items.filter(i => /^CC BY/.test(i.license || '')), free = [...new Set(items.filter(i => i.dir !== 'own' && !/^CC BY/.test(i.license || '')).map(i => (i.author === 'makehuman_system' ? 'the MakeHuman team' : i.author)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const makers = [...new Set(by.map(i => i.author))].sort((a, b) => a.localeCompare(b));
+    return `<div class="cd-group"><div class="dz-ttl"><span>CLOTHES AND HAIR UNDER CC BY</span></div><div class="cd-note">Shared through the ${link('http://www.makehumancommunity.org', 'MakeHuman community')}. All were changed for this app: converted, pictures resized, colors made adjustable.</div>${makers.map(m => `<div class="cd-credit"><b>${esc(m)}</b><ul>${by.filter(i => i.author === m).map(i => `<li>${link(i.source, i.label)}, ${link(CC_LINK[i.license], i.license)}${i.original ? `, based on ${link(i.original.source, 'work by ' + i.original.author)}` : ''}</li>`).join('')}</ul></div>`).join('')}</div>
+        <div class="cd-group"><div class="dz-ttl"><span>GIVEN FREELY (CC0)</span></div><div class="cd-note">Body, skins and the other items: ${free.map(esc).join(', ')}.</div></div>
+        <div class="cd-group"><div class="dz-ttl"><span>MADE FOR THIS CAMPAIGN</span></div><div class="cd-note">UNN dress uniform, cover, emblem, armor and helmet, and the afros.</div></div>`;
+}
+function toggleCredits(on) {
+    let el = byId('cd-credits'); const btn = byId('cd-credits-btn'); if (on === undefined) on = !el;
+    if (el) el.remove(); if (btn) btn.setAttribute('aria-expanded', String(on)); if (!on) { if (btn) btn.focus(); return; }
+    el = document.createElement('div'); el.id = 'cd-credits'; el.tabIndex = -1; el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Credits'); el.innerHTML = '<div class="cd-group"><button type="button" class="dz-btn dim" data-cdact="credits">← BACK</button></div>' + creditsHtml();
+    document.querySelector('#cd-root .cd-body').appendChild(el); el.focus();
+}
 function setStatus(t, bad) { const el = byId('cd-status'); if (el) { el.textContent = t || ''; el.classList.toggle('cd-bad', !!bad); } }
 function paintButtons() { const s = byId('cd-save'); if (s) { s.disabled = !CD.dirty || !!CD.saving; s.textContent = CD.saving ? 'SAVING…' : CD.dirty ? 'SAVE LOOK' : 'SAVED'; } }
 
@@ -199,7 +217,7 @@ async function open(profileId) {
     const root = document.createElement('div');
     root.id = 'cd-root'; root.className = 'vz-root' + (CD.canEdit ? '' : ' cd-viewonly'); root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Character appearance');
     root.innerHTML = `<div class="cd-head"><span class="cd-title"><span class="vz-kicker">${CD.canEdit ? 'DESIGN APPEARANCE' : 'APPEARANCE'}</span><b>${esc(nameOf(who).toUpperCase())}</b></span><span class="dz-grow"></span>
-            ${isDm() ? '<button type="button" class="dz-btn dim" data-cdact="copy">COPY RECIPE</button>' : ''}${CD.canEdit ? '<button type="button" class="dz-btn ok" id="cd-save" data-cdact="save" disabled>SAVED</button>' : ''}<button type="button" class="dz-btn dim" id="cd-close" data-cdact="close">✕ CLOSE</button></div>
+            ${isDm() ? '<button type="button" class="dz-btn dim" data-cdact="copy">COPY RECIPE</button>' : ''}${CD.canEdit ? '<button type="button" class="dz-btn ok" id="cd-save" data-cdact="save" disabled>SAVED</button>' : ''}<button type="button" class="dz-btn dim" id="cd-credits-btn" data-cdact="credits" aria-expanded="false">CREDITS</button><button type="button" class="dz-btn dim" id="cd-close" data-cdact="close">✕ CLOSE</button></div>
         <div class="cd-status" id="cd-status" role="status">Loading…</div>
         <div class="cd-body"><div class="cd-stage"><div id="cd-canvas"></div><div class="cd-facts" id="cd-facts"></div>
             <div class="cd-stagebtns"><button type="button" class="dz-btn dim" data-cdact="full">BODY</button><button type="button" class="dz-btn dim" data-cdact="face">FACE</button><button type="button" class="dz-btn dim" data-cdact="spin" aria-label="Turn around">⟳</button></div><div class="cd-looks" id="cd-looks" role="group" aria-label="Look"></div></div>
@@ -240,6 +258,7 @@ document.addEventListener('click', (e) => {
     if (d.cdact === 'close') return close();
     if (!CD.ready) return;
     if (d.cdact === 'save') return void save();
+    if (d.cdact === 'credits') return toggleCredits();
     if (d.cdact === 'full' || d.cdact === 'face') { CD.view.zoom = d.cdact === 'face' ? 1 : 0; return draw(); }
     if (d.cdact === 'spin') { CD.view.turn += Math.PI / 4; return draw(); }
     if (d.cdact === 'copy') { const txt = JSON.stringify(r); const p = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(txt) : Promise.reject(); return void p.then(() => setStatus('Recipe copied. Give it to the Blender instance.'), () => window.prompt('Copy this recipe:', txt)); }
@@ -294,9 +313,9 @@ document.addEventListener('pointermove', (e) => {
 document.addEventListener('wheel', (e) => { if (CD.ready && e.target && e.target.closest && e.target.closest('#cd-canvas')) { e.preventDefault(); CD.view.zoom = Math.max(0, Math.min(1, CD.view.zoom - e.deltaY * 0.001)); draw(); } }, { passive: false });
 document.addEventListener('keydown', (e) => {
     if (!CD.open) return;
-    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (byId('cd-credits')) toggleCredits(false); else close(); return; }
     if (e.key !== 'Tab') return;
-    const f = Array.from(byId('cd-root').querySelectorAll('button:not(:disabled), input')).filter(x => x.offsetParent !== null); if (!f.length) return;
+    const f = Array.from(byId('cd-root').querySelectorAll(byId('cd-credits') ? '.cd-head button:not(:disabled), #cd-credits button, #cd-credits a' : 'button:not(:disabled), input')).filter(x => x.offsetParent !== null); if (!f.length) return;
     const i = f.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === f.length - 1 || i < 0) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
 }, true);
 window.addEventListener('beforeunload', (e) => { if (CD.open && CD.dirty) e.preventDefault(); });
