@@ -2708,6 +2708,7 @@ body.pc-on #hud-overlay-header .pc-ctl { margin-left: auto; }
 #sim-mark.on { opacity: 1; } #sim-mark.crit { filter: sepia(1) saturate(8) hue-rotate(-20deg); }
 #sim-dirs i { position: absolute; left: 50%; top: 50%; width: 0; height: 0; } #sim-dirs i::after { content: ''; position: absolute; left: -46px; top: -170px; width: 92px; height: 22px; border-top: 5px solid rgba(255, 70, 60, .85); border-radius: 50%; }
 #sim-last i { position: absolute; left: 0; top: 0; font-style: normal; font-size: 11px; color: #ff9a80; text-shadow: 0 0 4px #000; } #sim-last i::before { content: '▼'; display: block; text-align: center; font-size: 10px; }
+#sim-last i.nade { color: #ff4030; font-size: 14px; font-weight: bold; }
 #combat-sim .sim-top { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 22px; padding: 6px 18px; background: rgba(5, 15, 22, .72); border: 1px solid #123c4a; font-size: 12px; letter-spacing: .12em; color: #9fb4bd; } #combat-sim .sim-top b { color: #7fe8ff; font-size: 16px; margin-left: 4px; }
 #sim-msg { position: absolute; left: 0; right: 0; top: 22%; text-align: center; font-size: 34px; letter-spacing: .3em; color: #e8c06a; text-shadow: 0 0 14px rgba(0, 0, 0, .9); opacity: 0; transition: opacity .3s; } #sim-msg.on { opacity: 1; }
 #combat-sim .sim-vitals { position: absolute; left: 24px; bottom: 24px; width: 250px; font-size: 10px; letter-spacing: .14em; color: #9fb4bd; }
