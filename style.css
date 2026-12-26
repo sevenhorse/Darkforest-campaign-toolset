@@ -2692,3 +2692,32 @@ body.pc-on #hud-overlay-header .pc-ctl { margin-left: auto; }
     #cd-root .cd-stagebtns { flex-direction: column; top: 8px; right: 8px; } #cd-root .cd-facts { max-width: 45%; line-height: 1.5; }
     #cd-root .cd-head { padding: 8px 10px; gap: 6px; } #cd-root .cd-head .dz-btn { padding: 0 10px; } #cd-root .cd-row { min-height: 44px; } #cd-root .cd-hexrow input { font-size: 16px; }
 }
+
+/* ---------- Combat Simulator (js/combat-sim.js) ---------- */
+#combat-sim { display: none; position: fixed; inset: 0; z-index: 6200; background: #02050a; font-family: 'Oxanium', 'Segoe UI', sans-serif; color: #cfe9f0; user-select: none; overflow: hidden; }
+#combat-sim [hidden] { display: none !important; }
+#sim-view, #sim-hurt, #sim-hud, #sim-menu, #sim-dirs, #sim-last { position: absolute; inset: 0; }
+#sim-view canvas { display: block; }
+#sim-hurt, #sim-hud { pointer-events: none; }
+#sim-hurt { opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(190, 20, 20, .62) 100%); }
+#sim-cross { position: absolute; left: 50%; top: 50%; --gap: 8px; }
+#sim-cross i { position: absolute; background: #d8f6ff; box-shadow: 0 0 3px rgba(0, 0, 0, .9); }
+#sim-cross i:nth-child(1) { width: 2px; height: 8px; left: -1px; bottom: var(--gap); } #sim-cross i:nth-child(2) { width: 2px; height: 8px; left: -1px; top: var(--gap); }
+#sim-cross i:nth-child(3) { height: 2px; width: 8px; top: -1px; right: var(--gap); } #sim-cross i:nth-child(4) { height: 2px; width: 8px; top: -1px; left: var(--gap); }
+#sim-mark { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; opacity: 0; transform: rotate(45deg); background: linear-gradient(#fff, #fff) center top / 2px 8px no-repeat, linear-gradient(#fff, #fff) center bottom / 2px 8px no-repeat, linear-gradient(#fff, #fff) left center / 8px 2px no-repeat, linear-gradient(#fff, #fff) right center / 8px 2px no-repeat; }
+#sim-mark.on { opacity: 1; } #sim-mark.crit { filter: sepia(1) saturate(8) hue-rotate(-20deg); }
+#sim-dirs i { position: absolute; left: 50%; top: 50%; width: 0; height: 0; } #sim-dirs i::after { content: ''; position: absolute; left: -46px; top: -170px; width: 92px; height: 22px; border-top: 5px solid rgba(255, 70, 60, .85); border-radius: 50%; }
+#sim-last i { position: absolute; left: 0; top: 0; font-style: normal; font-size: 11px; color: #ff9a80; text-shadow: 0 0 4px #000; } #sim-last i::before { content: '▼'; display: block; text-align: center; font-size: 10px; }
+#combat-sim .sim-top { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 22px; padding: 6px 18px; background: rgba(5, 15, 22, .72); border: 1px solid #123c4a; font-size: 12px; letter-spacing: .12em; color: #9fb4bd; } #combat-sim .sim-top b { color: #7fe8ff; font-size: 16px; margin-left: 4px; }
+#sim-msg { position: absolute; left: 0; right: 0; top: 22%; text-align: center; font-size: 34px; letter-spacing: .3em; color: #e8c06a; text-shadow: 0 0 14px rgba(0, 0, 0, .9); opacity: 0; transition: opacity .3s; } #sim-msg.on { opacity: 1; }
+#combat-sim .sim-vitals { position: absolute; left: 24px; bottom: 24px; width: 250px; font-size: 10px; letter-spacing: .14em; color: #9fb4bd; }
+#combat-sim .sim-bar { height: 8px; margin-bottom: 5px; background: rgba(5, 15, 22, .8); border: 1px solid #123c4a; } #combat-sim .sim-bar i { display: block; height: 100%; width: 100%; } #combat-sim .sh i { background: #35d6ff; } #combat-sim .hp i { background: #6fe08a; }
+#combat-sim .sim-ammo { position: absolute; right: 28px; bottom: 20px; text-align: right; } #sim-mag { display: block; font-size: 46px; line-height: 1; color: #e6f7fc; text-shadow: 0 0 8px #000; } #sim-mag.low { color: #ff8a70; } #sim-gun { font-size: 11px; letter-spacing: .14em; color: #9fb4bd; }
+#sim-menu { display: grid; place-items: center; background: rgba(2, 5, 10, .72); overflow-y: auto; }
+#combat-sim .sim-card { width: min(560px, calc(100% - 32px)); box-sizing: border-box; background: rgba(5, 15, 22, .96); border: 1px solid #123c4a; border-top: 2px solid #00e1ff; padding: 20px 24px; }
+#combat-sim .sim-k { font-size: 11px; letter-spacing: .2em; color: #7fe8ff; } #combat-sim h2 { margin: 4px 0 10px; font-size: 24px; letter-spacing: .12em; color: #c9962f; border: 0; } #combat-sim p { font-size: 13px; line-height: 1.5; margin: 0 0 12px; } #combat-sim .sim-bad { color: #ff8a8a; margin: 12px 0 0; }
+#combat-sim .sim-row { display: flex; align-items: center; gap: 12px; margin: 8px 0; font-size: 11px; letter-spacing: .1em; } #combat-sim .sim-row span { flex: 0 0 110px; } #combat-sim .sim-row select, #combat-sim .sim-row input { flex: 1; margin: 0; }
+#combat-sim .sim-how { margin: 14px 0; font-size: 12px; line-height: 2; color: #9fb4bd; } #combat-sim .sim-how b { color: #cfe9f0; border: 1px solid #2a5665; padding: 1px 6px; margin: 0 3px 0 8px; font-size: 11px; }
+#combat-sim .sim-best { font-size: 12px; letter-spacing: .1em; color: #9fb4bd; } #combat-sim .sim-best b { color: #e8c06a; }
+#combat-sim .sim-btns { display: flex; gap: 10px; margin-top: 14px; } #combat-sim .sim-btns button { flex: 1; margin: 0; padding: 11px 12px; font-size: 13px; letter-spacing: .12em; background: rgba(5, 15, 22, .9); border: 1px solid #2a5665; color: #cfe9f0; cursor: pointer; } #combat-sim .sim-btns button:hover, #combat-sim .sim-btns button:focus-visible { border-color: #00e1ff; color: #00e1ff; } #combat-sim .sim-btns .bw-gold { border-color: #c9962f; color: #e8c06a; }
+#combat-sim .sim-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; } #combat-sim .sim-stats div { padding: 8px; border: 1px solid #123c4a; font-size: 10px; letter-spacing: .12em; color: #9fb4bd; text-align: center; } #combat-sim .sim-stats b { display: block; font-size: 22px; color: #7fe8ff; }
