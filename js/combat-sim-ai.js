@@ -14,6 +14,7 @@
    - travel by routes you cannot see, not by the shortest line;
    - sidestep when your sights are on them; badly damaged ones break off;
    - lead a moving target and get more accurate the longer you stay in view;
+   - if one has not seen you for a while it comes looking;
    - stay put too long and grenades come over the top;
    - wasps wait out of sight for each other and rush from different sides.
    Only a few may fire at once (tokens), so it is hard but readable.
@@ -46,6 +47,19 @@ window.simWave = function (n, level) {
 
 window.simBrain = function (W, level) { const floor = []; for (let k = 0; k < W.T.length; k++) if (/[fha]/.test(W.T[k])) floor.push(k); return { W, L: window.SIM_LEVELS[level] || window.SIM_LEVELS.standard, floor, vis: new Uint8Array(W.T.length), scan: 0, last: null, still: 0, spot: null, lobAt: 6, shots: [] }; };
 const ok = (W, x, y) => /[fchad]/.test(W.at(x, y)), sees = (W, x, y, z, b) => window.simSees(W, { x, y, z }, b);
+
+/* Where a new drone comes from (DM, 2026-12-26: never in the room a player is in). Either another
+   room, out of sight, or from outside: it flies in through an airlock you can watch.
+   Only a deck that is a single closed room falls back to the furthest hidden corner. */
+window.simSpawnSpot = function (W, p, F) {
+    const px = Math.floor(p.x / S), py = Math.floor(p.z / S), eye = { x: p.x, y: 1.6, z: p.z }, mine = new Set(); for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const r = px + a < 0 || py + b < 0 || px + a >= W.cols || py + b >= W.rows ? -1 : W.room[(py + b) * W.cols + px + a]; if (r >= 0 && (!(a || b) || W.at(px, py) === 'd')) mine.add(r); } // standing in a doorway counts as both rooms
+    const hid = (x, y) => !window.simSees(W, { x: (x + 0.5) * S, y: 1.7, z: (y + 0.5) * S }, eye), rooms = [], near = [], air = [], own = [], side = [];
+    for (let k = 0; k < F.length; k++) { if (F[k] < 0) continue; const x = k % W.cols, y = (k / W.cols) | 0, t = W.T[k]; if (t === 'a' && F[k] > 6) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (W.at(x + a, y + b) === '.' && W.at(x + 2 * a, y + 2 * b) === '.') { air.push({ x, y, a, b }); break; } if (t !== 'f') continue; if (mine.has(W.room[k])) own.push(k); else if (F[k] > 7) { rooms.push(k); if (F[k] < 30) near.push(k); } else side.push(k); }
+    const at = (k) => ({ x: (k % W.cols + 0.5) * S, z: (((k / W.cols) | 0) + 0.5) * S }), fly = () => { const l = air[Math.random() * air.length | 0], x = (l.x + 0.5) * S, z = (l.y + 0.5) * S; return { x: x + l.a * 15, z: z + l.b * 15, enter: { x, z } }; };
+    if (air.length && (!rooms.length || Math.random() < 0.5)) return fly(); const pool = near.length > 6 ? near : rooms.length ? rooms : side; for (let i = 0; i < 60 && pool.length; i++) { const k = pool[Math.random() * pool.length | 0]; if (hid(k % W.cols, (k / W.cols) | 0)) return at(k); }
+    if (air.length) return fly(); if (rooms.length || side.length) return null; // everything else is in view: wait a moment and try again
+    own.sort((a, b) => F[b] - F[a]); const k = own.find(q => hid(q % W.cols, (q / W.cols) | 0)); return k === undefined ? (own.length ? at(own[0]) : null) : at(k);
+};
 
 /* Route from a drone to a square. Squares the player can see cost more, so they go round. */
 window.simRoute = function (W, sx, sy, gx, gy, vis, dread) {
@@ -88,8 +102,9 @@ window.simThink = function (B, c, dt) {
     if (!B.spot || Math.hypot(B.spot.x - p.x, B.spot.z - p.z) > 2.6) { B.spot = { x: p.x, z: p.z }; B.still = 0; } else B.still += dt;
     B.shots = B.shots.filter(q => q > t); const free = () => B.shots.length < L.tokens + Math.floor((c.wave || 1) / 4), ax = -Math.sin(p.yaw) * Math.cos(p.pitch), ay = Math.sin(p.pitch), az = -Math.cos(p.yaw) * Math.cos(p.pitch);
     for (const q of all) {
-        if (q.dead) continue; const D = q.D, dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz) || 1; q.look = (q.look || 0) - dt; if (q.look <= 0) { q.look = 0.1; q.sees = d < 40 && sees(W, q.x, q.y, q.z, head); if (!q.sees) q.sees = d < 40 && sees(W, q.x, q.y, q.z, { x: p.x, y: p.y + 0.55, z: p.z }); }
-        q.seen = q.sees ? (q.seen || 0) + dt : Math.max(0, (q.seen || 0) - dt * 2.5); if (q.sees) B.last = { x: p.x, y: mid, z: p.z, t }; q.wait = (q.wait || 0) - dt; q.cool = (q.cool || 0) - dt; q.moveT = (q.moveT || 0) + dt;
+        if (q.dead) continue; if (q.enter) { const ex = q.enter.x - q.x, ez = q.enter.z - q.z, l = Math.hypot(ex, ez), m = Math.min(l, 9 * dt); if (l < 0.1) q.enter = null; else { q.x += ex / l * m; q.z += ez / l * m; q.vx = ex / l * 5; q.vz = ez / l * 5; q.yaw = Math.atan2(ex, ez); } continue; } // still flying in from outside
+        const D = q.D, dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz) || 1; q.look = (q.look || 0) - dt; if (q.look <= 0) { q.look = 0.1; q.sees = d < 40 && sees(W, q.x, q.y, q.z, head); if (!q.sees) q.sees = d < 40 && sees(W, q.x, q.y, q.z, { x: p.x, y: p.y + 0.55, z: p.z }); }
+        q.seen = q.sees ? (q.seen || 0) + dt : Math.max(0, (q.seen || 0) - dt * 2.5); q.lost = q.sees ? 0 : (q.lost || 0) + dt; if (q.sees && q.hunt) { q.hunt = false; q.goal = null; q.wait = 0; } if (q.sees) B.last = { x: p.x, y: mid, z: p.z, t }; q.wait = (q.wait || 0) - dt; q.cool = (q.cool || 0) - dt; q.moveT = (q.moveT || 0) + dt;
         const nerve = clamp(1 - q.seen / 1.3, 0, 1); let wx = 0, wz = 0, sp = D.speed, wantY = D.y, busy = false;
         // sights on it: jink sideways
         const hx = q.x - p.x, hy = q.y - p.y - p.eye, hz = q.z - p.z, hl = Math.hypot(hx, hy, hz) || 1; q.dodge = (q.dodge || 0) - dt; if (q.sees && q.dodge <= 0 && q.kind !== 'heavy' && !q.charge && (hx * ax + hy * ay + hz * az) / hl > 1 - 0.0011 - 0.5 * Math.pow((D.r + 0.25) / hl, 2)) { q.dodge = L.dodge * rand(0.7, 1.4); q.jink = 0.3; const s = Math.random() < 0.5 ? 1 : -1; q.jx = -hz / hl * s; q.jz = hx / hl * s; }
@@ -98,7 +113,8 @@ window.simThink = function (B, c, dt) {
             else { if (!q.goal) { let best = null, bs = -1e9; for (let i = 0; i < 40; i++) { const k = B.floor[Math.random() * B.floor.length | 0], x = k % W.cols, y = (k / W.cols) | 0, m = Math.hypot((x + 0.5) * S - p.x, (y + 0.5) * S - p.z), s = (B.vis[k] ? 0 : 5) - Math.abs(m - 9) * 0.4 - Math.hypot(x - q.x / S, y - q.z / S) * 0.08 + rand(0, 1); if (s > bs) { bs = s; best = { x, y, fy: D.y }; } } go(B, q, best, 5); q.gather = t; }
                 const pack = all.filter(o => o.kind === 'wasp' && !o.dead), ready = pack.filter(o => o.state === 'hold').length; if ((q.state === 'hold' && (ready >= Math.min(3, pack.length) || t - q.gather > 6)) || (q.sees && d < 7) || t - q.gather > 10) pack.forEach(o => { if (o === q || o.state === 'hold') { o.state = 'rush'; o.path = null; o.goal = null; o.moveT = 9; } }); }
         } else {
-            const bad = q.took > D.hp * 0.3 || (q.state === 'hold' && (q.bursts >= q.plan || (q.moveT > 5 && !q.sees))) || !q.goal || q.moveT > 9; if (bad && q.wait <= 0 && !q.charge) { if (q.hp < D.hp * 0.45 && q.state === 'hold' && !q.sees) q.rested = true; q.wait = 0.35; q.plan = 1 + (Math.random() * 2.4 | 0); go(B, q, pickSpot(B, q, all, c), q.kind === 'heavy' ? 0.6 : 3.2); }
+            if (q.lost > (q.kind === 'lobber' ? 13 : 8) && !q.hunt && q.wait <= 0) { q.hunt = true; q.lost = 0; q.wait = 0.5; go(B, q, { x: Math.floor(p.x / S), y: Math.floor(p.z / S), fy: D.y }, 2); } else if (q.hunt && (q.lost > 7 || q.state === 'hold')) { q.hunt = false; q.goal = null; } // nobody seen for a while: come looking
+            const bad = q.took > D.hp * 0.3 || (q.state === 'hold' && (q.bursts >= q.plan || (q.moveT > 5 && !q.sees))) || !q.goal || (q.moveT > 9 && !q.hunt); if (bad && q.wait <= 0 && !q.charge) { if (q.hp < D.hp * 0.45 && q.state === 'hold' && !q.sees) q.rested = true; q.wait = 0.35; q.plan = 1 + (Math.random() * 2.4 | 0); go(B, q, pickSpot(B, q, all, c), q.kind === 'heavy' ? 0.6 : 3.2); }
             if (q.goal) wantY = q.goal.fy;
             if (q.state === 'hold' && q.goal) { busy = true; const tx = (q.goal.x + 0.5) * S + Math.sin(t * 1.3 + q.ph) * 0.45, tz = (q.goal.y + 0.5) * S + Math.cos(t * 1.1 + q.ph) * 0.45; wx = (tx - q.x) * 1.2; wz = (tz - q.z) * 1.2; if (q.goal.low && q.cool > 0.55) wantY = 0.5; } // duck between bursts
             if (q.kind === 'heavy' && q.sees && d > D.near && q.state === 'hold') { wx = dx / d * 0.45; wz = dz / d * 0.45; }
@@ -106,7 +122,7 @@ window.simThink = function (B, c, dt) {
         if (!busy && q.path && q.path.length) { let i = Math.min(q.path.length - 1, 6); const at = (k) => [(k % W.cols + 0.5) * S, (((k / W.cols) | 0) + 0.5) * S]; while (i > 0 && !clear(W, q, ...at(q.path[i]))) i--; const [tx, tz] = at(q.path[i]), l = Math.hypot(tx - q.x, tz - q.z); if (l < 0.5) { q.path.splice(0, i + 1); if (!q.path.length && q.state !== 'rush') { q.state = 'hold'; q.moveT = 0; q.bursts = 0; } } else { const sway = Math.sin(t * 3.1 + q.ph * 3) * (q.sees ? 0.55 : 0.12); wx = (tx - q.x) / l - (tz - q.z) / l * sway; wz = (tz - q.z) / l + (tx - q.x) / l * sway; } }
         else if (!busy && q.goal && q.state === 'move') { q.state = 'hold'; q.moveT = 0; }
         if (q.jink > 0) { q.jink -= dt; wx = q.jx; wz = q.jz; sp = Math.max(8.5, sp * 1.9); } if (q.charge) sp *= 0.25;
-        for (const o of all) if (o !== q && !o.dead) { const a = q.x - o.x, b = q.z - o.z, l = Math.hypot(a, b), m = D.r + o.D.r + 0.5; if (l < m && l > 0.001) { wx += a / l * (m - l) * 2; wz += b / l * (m - l) * 2; } }
+        for (const o of all) if (o !== q && !o.dead && !o.enter) { const a = q.x - o.x, b = q.z - o.z, l = Math.hypot(a, b), m = D.r + o.D.r + 0.5; if (l < m && l > 0.001) { wx += a / l * (m - l) * 2; wz += b / l * (m - l) * 2; } }
         const wl = Math.hypot(wx, wz); if (wl > 1) { wx /= wl; wz /= wl; } const a = Math.min(1, dt * (q.jink > 0 ? 16 : q.kind === 'heavy' ? 3 : 6)); q.vx += (wx * sp - q.vx) * a; q.vz += (wz * sp - q.vz) * a; const under = Math.max(0.05, q.y - D.r); window.simMove(W, q, q.vx * dt, q.vz * dt, Math.min(0.55, D.r + 0.05), under);
         const cx = Math.floor(q.x / S), cy = Math.floor(q.z / S), top = W.height(cx, cy) - D.r - 0.12, near = W.at(cx, cy) === 'c' || (Math.hypot(q.vx, q.vz) > 1 && W.at(Math.floor((q.x + q.vx * 0.3) / S), Math.floor((q.z + q.vz * 0.3) / S)) === 'c'); if (near) wantY = Math.max(wantY, 1 + D.r + 0.15); q.y += clamp(Math.min(wantY + Math.sin(t * 1.7 + q.ph) * 0.07, top) - q.y, -4.2 * dt, 4.2 * dt); if (q.y > top) q.y = top;
         const aimAt = q.sees || !B.last || t - B.last.t > 6 ? p : B.last, want = q.kind !== 'wasp' && (q.sees || q.state === 'hold') || d < 14 ? Math.atan2(aimAt.x - q.x, aimAt.z - q.z) : Math.atan2(q.vx, q.vz); q.yaw += ((want - q.yaw + Math.PI * 3) % (Math.PI * 2) - Math.PI) * Math.min(1, dt * (q.kind === 'heavy' ? 3 : 9));

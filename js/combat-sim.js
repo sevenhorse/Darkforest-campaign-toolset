@@ -131,7 +131,7 @@ async function start() {
         if (!CS.renderer) { const r = CS.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.15; r.autoClear = false; byId('sim-view').appendChild(r.domElement); }
         const sc = CS.scene = new THREE.Scene(); sc.background = new THREE.Color(0x020408); sc.fog = new THREE.FogExp2(0x0a0f14, 0.014); CS.cam = new THREE.PerspectiveCamera(74, 1, 0.04, 900); CS.cam.rotation.order = 'YXZ'; const L = CS.level = window.simBuildMeshes(THREE, W); sc.add(L.root, new THREE.HemisphereLight(0xdfefff, 0x5a666e, 3.6)); const sun = new THREE.DirectionalLight(0xffffff, 2.8); sun.position.set(0.4, 1, 0.3); sc.add(sun);
         CS.hand = new THREE.Scene(); CS.handCam = new THREE.PerspectiveCamera(52, 1, 0.01, 5); const h1 = new THREE.HemisphereLight(0xe6f3ff, 0x2a3036, 1.7), h2 = new THREE.DirectionalLight(0xffffff, 2.4), h3 = new THREE.PointLight(0xffb060, 0, 2); h2.position.set(-0.5, 1, 0.6); h3.position.set(0, 0, -0.9); CS.hand.add(h1, h2, h3); CS.handLights = [h1, h2, h3]; CS.guns = gunModels(THREE); Object.values(CS.guns).forEach(g => CS.hand.add(g)); CS.flash = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), new THREE.MeshBasicMaterial({ map: glowTex(THREE), color: 0xffc070, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); CS.flash.visible = false; CS.hand.add(CS.flash);
-        effects(THREE, sc); const p = at.start; W.locks = at.locks;
+        effects(THREE, sc); const p = at.start;
         CS.p = { x: (p.x + 0.5) * S, y: 0, z: (p.y + 0.5) * S, vx: 0, vz: 0, vy: 0, eye: EYE, yaw: 0, pitch: 0, sh: 100, hp: 100, hurtAt: -9, bob: 0, stepAt: 0, lean: 0 }; const ways = [0, 1.57, 3.14, 4.71].map(a => { const h = window.simCast(W, CS.p.x, 1.6, CS.p.z, -Math.sin(a), 0, -Math.cos(a), 60); return [h ? h.d : 60, a]; }).sort((a, b) => b[0] - a[0]); CS.p.yaw = ways[0][1];
         CS.gun = 'rifle'; CS.ammo = { rifle: GUNS.rifle.mag, pistol: GUNS.pistol.mag }; CS.reloading = 0; CS.shotAt = 0; CS.bloom = 0; CS.kick = 0; CS.kickBack = 0; CS.aim = 0; CS.swapT = 0; CS.shake = 0;
         CS.g = { t: 0, wave: 0, next: 2.5, queue: [], spawnAt: 0, waveAt: 0, score: 0, kills: 0, shots: 0, hits: 0, crits: 0 }; CS.drones = []; CS.bolts = []; CS.nades = []; CS.flowKey = -1; CS.L = LEVELS[CS.level_]; CS.brain = window.simBrain(W, CS.level_); size(); hud(true); CS.renderer.compile(sc, CS.cam); say('STAND BY', 2); lock();
@@ -188,9 +188,8 @@ function movePlayer(dt) {
 
 /* ---------- drones ---------- */
 function spawn(kind) {
-    const W = CS.W, p = CS.p, D = DRONES[kind], F = flow(), far = []; for (let k = 0; k < F.length; k++) if (F[k] > 7 && W.T[k] === 'f') far.push(k); const locks = W.locks.filter(l => F[l.y * W.cols + l.x] > 5); let c = null;
-    for (let i = 0; i < 14; i++) { let q; if (locks.length && i < 9) q = locks[Math.random() * locks.length | 0]; else { if (!far.length) break; const k = far[Math.random() * far.length | 0]; q = { x: k % W.cols, y: (k / W.cols) | 0 }; } c = q; if (!window.simSees(W, { x: (q.x + 0.5) * S, y: D.y, z: (q.y + 0.5) * S }, { x: p.x, y: 1.6, z: p.z })) break; } if (!c) return;
-    const m = droneModel(CS.THREE, kind), q = { kind, D, m, hp: D.hp, x: (c.x + 0.5) * S + rand(-0.3, 0.3), y: D.y, z: (c.y + 0.5) * S + rand(-0.3, 0.3), yaw: 0, vx: 0, vz: 0, ph: Math.random() * 6, flash: 0, cool: rand(0.4, 1.2), plan: 1, miss: 0, state: 'move', goal: null, path: null, bursts: 0, took: 0 }; CS.drones.push(q); CS.scene.add(m); spark(q.x, q.y, q.z, 14, [0.4, 0.8, 1], 2);
+    const D = DRONES[kind], c = window.simSpawnSpot(CS.W, CS.p, flow()); if (!c) return false;
+    const m = droneModel(CS.THREE, kind), q = { kind, D, m, hp: D.hp, x: c.x, y: D.y, z: c.z, enter: c.enter || null, yaw: 0, vx: 0, vz: 0, ph: Math.random() * 6, flash: 0, cool: rand(0.4, 1.2), plan: 1, miss: 0, state: 'move', goal: null, path: null, bursts: 0, took: 0 }; CS.drones.push(q); CS.scene.add(m); return true;
 }
 function flow() { const W = CS.W, cx = Math.floor(CS.p.x / S), cy = Math.floor(CS.p.z / S), k = cy * W.cols + cx; if (k !== CS.flowKey) { CS.flowKey = k; CS.flow = window.simFlow(W, cx, cy); } return CS.flow; }
 const near = (q, r) => clamp(1.15 - dist(q) / r, 0.12, 1);
@@ -223,7 +222,7 @@ function moveBolts(dt) {
     CS.bolts = CS.bolts.filter(b => b.t > 0); const near = CS.bolts.slice().sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)); for (let i = 0; i < 2; i++) { const b = near[i]; if (b) light(2 + i, b.x, b.y, b.z, 1.3, 1, 0.3, 0.2); else light(2 + i, 0, -99, 0, 0, 1, 1, 1); }
 }
 function waves(dt) { // the next squad does not wait for you to finish the last one
-    const g = CS.g, L = CS.L; if (g.queue.length && g.t > g.spawnAt && CS.drones.length < L.alive) { spawn(g.queue.shift()); g.spawnAt = g.t + rand(0.25, 0.7); hud(); }
+    const g = CS.g, L = CS.L; if (g.queue.length && g.t > g.spawnAt && CS.drones.length < L.alive) { if (spawn(g.queue[0])) g.queue.shift(); g.spawnAt = g.t + rand(0.25, 0.7); hud(); }
     if (g.wave && !g.queue.length && (!CS.drones.length || g.t - g.waveAt > L.clock)) { if (g.next <= 0) { const clean = !CS.drones.length; g.next = clean ? 4 : 0.01; if (clean) { g.score += Math.round(100 * g.wave * L.score); CS.p.hp = Math.min(100, CS.p.hp + 25); say('WAVE CLEAR', 1.6); SFX.horn(); hud(); } } }
     if (!g.queue.length && g.next > 0) { g.next -= dt; if (g.next <= 0) { g.wave++; g.queue = window.simWave(g.wave, CS.level_); g.spawnAt = g.waveAt = g.t; say('WAVE ' + g.wave, 2); SFX.horn(); hud(); } }
 }
